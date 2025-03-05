@@ -5,9 +5,11 @@ grammar Javamm;
 }
 
 CLASS : 'class' ;
+IMPORT : 'import';
 INT : 'int' ;
 PUBLIC : 'public' ;
 RETURN : 'return' ;
+MAIN : 'main';
 
 INTEGER : '0' | [1-9][0-9]* ;
 ID : [a-zA-Z_$][a-zA-Z_$0-9]* ;
@@ -19,15 +21,17 @@ MULTI_LINE_COMMENT : '/*' .*? '*/' -> skip ;
 WS : [ \t\n\r\f]+ -> skip ;
 
 program
-    : classDecl EOF
+    : (importDecl)* classDecl EOF
     ;
 
+importDecl
+    : IMPORT name=ID ('.' parent=ID)* ';'
+    ;
 
 classDecl
-    : CLASS name=ID
-        '{'
-        methodDecl*
-        '}'
+    : CLASS name=ID ( 'extends' parent=ID )? '{'
+            (varDecl)* (methodDecl)*
+          '}'
     ;
 
 varDecl
@@ -54,8 +58,8 @@ stmt
     ;
 
 expr
-    : expr op= '*' expr #BinaryExpr //
-    | expr op= '+' expr #BinaryExpr //
+    : expr op= ('*'|'/') expr #BinaryExpr //
+    | expr op= ('+'|'-') expr #BinaryExpr //
     | value=INTEGER #IntegerLiteral //
     | name=ID #VarRefExpr //
     ;
