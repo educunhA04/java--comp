@@ -9,8 +9,12 @@ INT : 'int' ;
 PUBLIC : 'public' ;
 RETURN : 'return' ;
 
-INTEGER : [0-9] ;
-ID : [a-zA-Z]+ ;
+INTEGER : '0' | [1-9][0-9]* ;
+ID : [a-zA-Z_$][a-zA-Z_$0-9]* ;
+
+COMMENT : '//' ~[\r\n]* -> skip ;
+MULTI_LINE_COMMENT : '/*' .*? '*/' -> skip ;
+
 
 WS : [ \t\n\r\f]+ -> skip ;
 
