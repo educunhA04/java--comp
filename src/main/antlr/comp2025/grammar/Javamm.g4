@@ -4,7 +4,6 @@ grammar Javamm;
     package pt.up.fe.comp2025;
 }
 
-/* ------------------ LEXER RULES ------------------ */
 IMPORT         : 'import';
 CLASS          : 'class';
 EXTENDS        : 'extends';
@@ -61,8 +60,6 @@ COMMENT
 MULTI_LINE_COMMENT
  : '/*' .*? '*/' -> skip
  ;
-
-/* ------------------ PARSER RULES ------------------ */
 
 program
   : importDecl* classDecl EOF
