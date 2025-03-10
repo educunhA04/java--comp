@@ -72,7 +72,17 @@ public class JmmSymbolTableBuilder {
             var name = method.get("name");
             var params = method.getChildren(PARAM).stream()
                     // TODO: When you support new types, this code has to be updated
-                    .map(param -> new Symbol(TypeUtils.newIntType(), param.get("name")))
+                    .map(param -> {
+                        String paramName = param.get("name");
+                        String paramType = param.get("type");
+
+                        // Converter int... para int[] na tabela de símbolos
+                        if (paramType.equals("int...")) {
+                            paramType = "int[]";
+                        }
+
+                        return new Symbol(new Type(paramType, false), paramName);
+                    })
                     .toList();
 
             map.put(name, params);

@@ -43,14 +43,18 @@ type
     : INT '[' ']'
     | INT '...'
     | 'boolean'
+    | 'void'
     | ID
     ;
 
 methodDecl locals[boolean isPublic=false]
     : (PUBLIC {$isPublic=true;})?
         type name=ID
-        '(' param ')'
+        '(' (param (',' param)*)? ')'  // Corrigido para aceitar mais de um parâmetro
         '{' varDecl* stmt* '}'
+    | PUBLIC STATIC 'void' MAIN '(' 'String' '[' ']' ID ')' '{'
+        varDecl* stmt*
+      '}'
     ;
 
 param
@@ -58,14 +62,19 @@ param
     ;
 
 stmt
-    : expr '=' expr ';' #AssignStmt //
+    : expr '=' expr ';' #AssignStmt
     | RETURN expr ';' #ReturnStmt
+    | 'if' '(' expr ')' stmt ('else' stmt)? #IfStmt
+    | 'while' '(' expr ')' stmt #WhileStmt
     ;
 
+
 expr
-    : expr op= ('*'|'/') expr #BinaryExpr //
-    | expr op= ('+'|'-') expr #BinaryExpr //
-    | value=INTEGER #IntegerLiteral //
-    | name=ID #VarRefExpr //
+    : expr op= ('*'|'/') expr #BinaryExpr
+    | expr op= ('+'|'-') expr #BinaryExpr
+    | value=INTEGER #IntegerLiteral
+    | name=ID #VarRefExpr
+    | 'io' '.' 'println' '(' expr ')' #PrintlnStmt
     ;
+
 
