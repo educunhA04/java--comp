@@ -70,7 +70,7 @@ importDecl
   ;
 
 classDecl
-  : CLASS ID (EXTENDS ID)? OPEN_CURLY varDecl* methodDecl* CLOSE_CURLY
+  : CLASS name=ID (EXTENDS ID)? OPEN_CURLY varDecl* methodDecl* CLOSE_CURLY
   ;
 
 varDecl
@@ -80,7 +80,7 @@ varDecl
 methodDecl
   : (PUBLIC)? (type | VOID) ID OPEN_PAREN (type ID (SEPARATOR type ID)*)? CLOSE_PAREN
       OPEN_CURLY varDecl* stmt* (RETURN expr STATEMENT_END)? CLOSE_CURLY
-    | (PUBLIC)? STATIC VOID MAIN OPEN_PAREN STRING OPEN_BRACKET CLOSE_BRACKET ID CLOSE_PAREN
+    | (PUBLIC)? STATIC VOID MAIN OPEN_PAREN ID OPEN_BRACKET CLOSE_BRACKET ID CLOSE_PAREN
       OPEN_CURLY varDecl* stmt* CLOSE_CURLY
   ;
 
@@ -89,7 +89,6 @@ type
   | INT TRIPLE_DOTS
   | BOOLEAN
   | INT
-  | STRING
   | ID
   ;
 
