@@ -9,9 +9,7 @@ import pt.up.fe.comp2025.ast.Kind;
 import pt.up.fe.specs.util.SpecsCheck;
 
 /**
- * Checks if the type of the expression in a return statement is compatible with the method return type.
- *
- * @author JBispo
+ * Checks that a variable reference corresponds to a declared parameter, local variable, or field.
  */
 public class UndeclaredVariable extends AnalysisVisitor {
 
@@ -31,25 +29,28 @@ public class UndeclaredVariable extends AnalysisVisitor {
     private Void visitVarRefExpr(JmmNode varRefExpr, SymbolTable table) {
         SpecsCheck.checkNotNull(currentMethod, () -> "Expected current method to be set");
 
-        // Check if exists a parameter or variable declaration with the same name as the variable reference
-        var varRefName = varRefExpr.get("name");
+        String varRefName = varRefExpr.get("name");
 
-
-        // Var is a parameter, return
+        // Check parameters
         if (table.getParameters(currentMethod).stream()
                 .anyMatch(param -> param.getName().equals(varRefName))) {
             return null;
         }
 
-        // Var is a declared variable, return
+        // Check local variables
         if (table.getLocalVariables(currentMethod).stream()
                 .anyMatch(varDecl -> varDecl.getName().equals(varRefName))) {
             return null;
         }
 
+        // Check class fields
+        if (table.getFields().stream()
+                .anyMatch(field -> field.getName().equals(varRefName))) {
+            return null;
+        }
 
-        // Create error report
-        var message = String.format("Variable '%s' does not exist.", varRefName);
+        // If not found in any scope, report an error.
+        String message = String.format("Variable '%s' does not exist.", varRefName);
         addReport(Report.newError(
                 Stage.SEMANTIC,
                 varRefExpr.getLine(),
@@ -60,6 +61,4 @@ public class UndeclaredVariable extends AnalysisVisitor {
 
         return null;
     }
-
-
 }
