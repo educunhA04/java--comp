@@ -10,14 +10,6 @@ import pt.up.fe.specs.util.SpecsCheck;
 
 /**
  * Checks references to undeclared variables in the code.
- *
- * It assumes that:
- *  1) A 'METHOD_DECL' node has an attribute "name" with the method's name.
- *  2) A 'VAR_REF_EXPR' node has an attribute "name" with the variable's identifier.
- *  3) The symbol table provides:
- *     - getParameters(String methodName)
- *     - getLocalVariables(String methodName)
- *     - getFields()
  */
 public class UndeclaredVariable extends AnalysisVisitor {
 
@@ -36,7 +28,13 @@ public class UndeclaredVariable extends AnalysisVisitor {
      * know which method we are in.
      */
     private Void visitMethodDecl(JmmNode method, SymbolTable table) {
-        this.currentMethod = method.get("name");
+        // Ensure the method has a name
+        String methodName = method.get("name");
+        if(methodName == null) {
+            methodName = "UnknownMethod";
+            method.put("name", methodName);
+        }
+        this.currentMethod = methodName;
         return null;
     }
 
@@ -44,34 +42,28 @@ public class UndeclaredVariable extends AnalysisVisitor {
      * Checks if a variable reference is declared in the current scope (parameters, local vars, or fields).
      */
     private Void visitVarRefExpr(JmmNode varRefExpr, SymbolTable table) {
-        // Make sure we have some current method set
         SpecsCheck.checkNotNull(currentMethod, () -> "Expected a currentMethod to be set before var references");
 
-        // Name of the referenced variable
         String varRefName = varRefExpr.get("name");
 
-        // 1) Check parameters
         boolean isParameter = table.getParameters(currentMethod).stream()
                 .anyMatch(param -> param.getName().equals(varRefName));
         if (isParameter) {
             return null; // Found in parameters, so it is declared
         }
 
-        // 2) Check local variables
         boolean isLocalVar = table.getLocalVariables(currentMethod).stream()
                 .anyMatch(local -> local.getName().equals(varRefName));
         if (isLocalVar) {
             return null; // Found in local variables
         }
 
-        // 3) Check class fields
         boolean isField = table.getFields().stream()
                 .anyMatch(field -> field.getName().equals(varRefName));
         if (isField) {
             return null; // Found in class fields
         }
 
-        // 4) Not found -> error
         String message = String.format("Variable '%s' does not exist in method '%s'.", varRefName, currentMethod);
         addReport(Report.newError(
                 Stage.SEMANTIC,

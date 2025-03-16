@@ -79,6 +79,7 @@ varDecl
   : type ID STATEMENT_END
   ;
 
+
 methodDecl
   : (PUBLIC)? (STATIC)? (type | VOID) ID
     OPEN_PAREN paramList? CLOSE_PAREN

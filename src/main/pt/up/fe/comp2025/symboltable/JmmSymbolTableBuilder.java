@@ -5,38 +5,25 @@ import pt.up.fe.comp.jmm.analysis.table.Type;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
-import pt.up.fe.specs.util.SpecsCheck;
+import pt.up.fe.comp2025.ast.Kind;
 
 import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Final implementation of the symbol table builder.
- *
- * Assumptions:
- *   - The AST is produced from a grammar where all rule names are in lowercase.
- *   - The grammar uses:
- *         classDecl : CLASS name=ID (EXTENDS superClass=ID)? OPEN_CURLY varDecl* methodDecl* CLOSE_CURLY
- *         varDecl   : type ID STATEMENT_END
- *         methodDecl: (PUBLIC)? (STATIC)? (type | VOID) ID '(' paramList? ')' '{' ... '}'
- *         paramDecl : type ID
- *         type      : INT OPEN_BRACKET CLOSE_BRACKET
- *                   | INT TRIPLE_DOTS
- *                   | BOOLEAN
- *                   | INT
- *                   | ID OPEN_BRACKET CLOSE_BRACKET
- *                   | ID
- *   - If some nodes are missing attributes (like "name"), this builder repairs them with fallback values.
+ * Revised symbol table builder that repairs the AST (ensuring required attributes like "name"
+ * are present) and then builds the symbol table.
  */
 public class JmmSymbolTableBuilder {
 
-    // Define constants that match your grammar's rule names
-    private static final String CLASS_DECL = "classDecl";
-    private static final String IMPORT_DECL = "importDecl";
-    private static final String VAR_DECL = "varDecl";
-    private static final String METHOD_DECL = "methodDecl";
-    private static final String PARAM = "paramDecl";
-    private static final String TYPE = "type";
+    // Expected node names (as produced by SpecsStrings.toCamelCase)
+    private static final String IMPORT_DECL = Kind.IMPORT_DECL.getNodeName(); // "importDecl"
+    private static final String VAR_DECL    = Kind.VAR_DECL.getNodeName();       // "varDecl"
+    private static final String METHOD_DECL = Kind.METHOD_DECL.getNodeName();      // "methodDecl"
+    private static final String TYPE        = Kind.TYPE.getNodeName();             // "type"
+    private static final String CLASS_DECL  = Kind.CLASS_DECL.getNodeName();         // "classDecl"
+    // For parameters, we assume the rule name is given by Kind.PARAM.
+    private static final String PARAM_NODE  = Kind.PARAM.getNodeName();              // e.g., "param"
 
     private final List<Report> reports = new ArrayList<>();
 
@@ -50,33 +37,30 @@ public class JmmSymbolTableBuilder {
 
     /**
      * Main entry point: builds the symbol table from the AST.
-     * Assumes the AST root is the "program" node.
      */
     public JmmSymbolTable build(JmmNode root) {
-        // First, repair the AST so that all nodes have required attributes.
+        // First, repair the AST: ensure required attributes are present.
         repairNames(root);
 
-        // Build imports from the program node.
+        // Build list of imports.
         List<String> importList = buildImports(root);
 
-        // Get the class declaration node.
-        List<JmmNode> classDecls = root.getChildren(CLASS_DECL);
-        if (classDecls.isEmpty()) {
-            reports.add(newError(root, "No classDecl node found in root"));
+        // Recursively search for a class declaration.
+        JmmNode classDecl = findClassDecl(root);
+        if (classDecl == null) {
+            addError(root, "No classDecl node found in AST");
             return new JmmSymbolTable("NoClass", null, importList,
                     new ArrayList<>(), new ArrayList<>(),
                     new HashMap<>(), new HashMap<>(), new HashMap<>());
         }
-        JmmNode classDecl = classDecls.get(0);
 
-        // Extract the class name from the "name" attribute.
+        // Retrieve class name.
         String className = classDecl.get("name");
         if (className == null) {
             className = "UnknownClass";
-            reports.add(newError(classDecl, "classDecl node has no 'name' attribute"));
+            addError(classDecl, "classDecl node has no 'name' attribute");
         }
-
-        // Get the optional superclass name from attribute "superClass" (as per grammar label).
+        // Retrieve optional superclass.
         String superName = classDecl.hasAttribute("superClass") ? classDecl.get("superClass") : null;
 
         // Build fields, methods, return types, parameters, and local variables.
@@ -89,48 +73,66 @@ public class JmmSymbolTableBuilder {
         return new JmmSymbolTable(className, superName, importList, fields, methods, returnTypes, params, locals);
     }
 
-    // ====================================================
-    // Repair Pass: Ensure Minimal Attributes are Set
-    // ====================================================
+    /**
+     * Recursively searches for a node whose kind matches "classDecl" (case-insensitive).
+     */
+    private JmmNode findClassDecl(JmmNode node) {
+        if (node.getKind().equalsIgnoreCase(CLASS_DECL)) {
+            return node;
+        }
+        for (JmmNode child : node.getChildren()) {
+            JmmNode result = findClassDecl(child);
+            if (result != null) {
+                return result;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Recursively repairs nodes in the AST to ensure they have required attributes.
+     */
     private void repairNames(JmmNode node) {
         String kind = node.getKind();
-        switch (kind) {
-            case IMPORT_DECL -> {
-                // For importDecl, if "fqName" is missing, build from child tokens.
-                if (!node.hasAttribute("fqName")) {
-                    String dotted = buildDottedFromChildren(node);
-                    if (dotted.isBlank()) {
-                        dotted = "UNKNOWN_IMPORT";
-                    }
-                    node.put("fqName", dotted);
+        if (kind.equalsIgnoreCase(IMPORT_DECL)) {
+            if (!node.hasAttribute("fqName")) {
+                String dotted = buildDottedFromChildren(node);
+                if (dotted.isBlank()) {
+                    dotted = "UNKNOWN_IMPORT";
+                }
+                node.put("fqName", dotted);
+            }
+        } else if (kind.equalsIgnoreCase(METHOD_DECL)) {
+            if (!node.hasAttribute("name")) {
+                node.put("name", "UnknownMethod");
+            }
+            if (!node.hasAttribute("returnType")) {
+                List<JmmNode> typeNodes = node.getChildren(TYPE);
+                if (!typeNodes.isEmpty()) {
+                    String retType = typeNodes.get(0).hasAttribute("name") ? typeNodes.get(0).get("name") : "unknown";
+                    node.put("returnType", retType);
+                } else {
+                    node.put("returnType", "void");
                 }
             }
-            case METHOD_DECL -> {
-                if (!node.hasAttribute("name")) {
-                    node.put("name", "UnknownMethod");
-                }
+        } else if (kind.equalsIgnoreCase(VAR_DECL)) {
+            if (!node.hasAttribute("name")) {
+                node.put("name", "UnknownVar");
             }
-            case VAR_DECL -> {
-                if (!node.hasAttribute("name")) {
-                    node.put("name", "UnknownVar");
-                }
+        } else if (kind.equalsIgnoreCase(PARAM_NODE)) {
+            if (!node.hasAttribute("name")) {
+                node.put("name", "UnknownParam");
             }
-            case PARAM -> {
-                if (!node.hasAttribute("name")) {
-                    node.put("name", "UnknownParam");
-                }
+        } else if (kind.equalsIgnoreCase(TYPE)) {
+            if (!node.hasAttribute("name")) {
+                String base = node.getChildren().stream()
+                        .map(ch -> ch.get("value"))
+                        .filter(val -> val != null && !val.isBlank())
+                        .findFirst().orElse("unknown");
+                node.put("name", base);
             }
-            case TYPE -> {
-                if (!node.hasAttribute("name")) {
-                    node.put("name", "unknown");
-                }
-                if (!node.hasAttribute("isArray")) {
-                    node.put("isArray", "false");
-                }
-            }
-            // For classDecl, we assume the AST visitor has set "name" and possibly "superClass".
-            default -> {
-                // No repair needed for other node kinds.
+            if (!node.hasAttribute("isArray")) {
+                node.put("isArray", "false");
             }
         }
         for (JmmNode child : node.getChildren()) {
@@ -139,22 +141,16 @@ public class JmmSymbolTableBuilder {
     }
 
     /**
-     * Builds a dotted name from the children of a node by concatenating their "value" attributes,
-     * if present. (This is used only for ImportDecl nodes.)
+     * Builds a dotted name from the children of a node by concatenating their "value" attributes.
      */
     private String buildDottedFromChildren(JmmNode node) {
         List<String> parts = node.getChildren().stream()
-                // We assume that child nodes that hold tokens (such as IDs) have a "value" attribute.
                 .map(ch -> ch.get("value"))
                 .filter(Objects::nonNull)
                 .filter(s -> !s.isBlank())
                 .collect(Collectors.toList());
         return String.join(".", parts);
     }
-
-    // ====================================================
-    // Building the Symbol Table Contents
-    // ====================================================
 
     private List<String> buildImports(JmmNode root) {
         List<String> imports = new ArrayList<>();
@@ -171,15 +167,17 @@ public class JmmSymbolTableBuilder {
     private List<Symbol> buildFields(JmmNode classDecl) {
         List<Symbol> fields = new ArrayList<>();
         for (JmmNode varDecl : classDecl.getChildren(VAR_DECL)) {
-            // Fields are varDecl nodes whose parent is the classDecl.
             if (varDecl.getParent() == classDecl) {
                 List<JmmNode> typeNodes = varDecl.getChildren(TYPE);
                 Type t;
                 if (typeNodes.isEmpty()) {
                     t = new Type("unknown", false);
-                    reports.add(newError(varDecl, "Field varDecl has no Type child"));
+                    addError(varDecl, "Field varDecl has no Type child");
                 } else {
                     t = parseType(typeNodes.get(0));
+                    if (isVararg(t)) {
+                        addError(varDecl, "Vararg type not allowed in field declarations");
+                    }
                 }
                 String name = varDecl.get("name");
                 fields.add(new Symbol(t, name));
@@ -199,11 +197,16 @@ public class JmmSymbolTableBuilder {
         for (JmmNode method : classDecl.getChildren(METHOD_DECL)) {
             String methodName = method.get("name");
             List<JmmNode> typeNodes = method.getChildren(TYPE);
+            Type ret;
             if (typeNodes.isEmpty()) {
-                map.put(methodName, new Type("void", false));
+                ret = new Type("void", false);
             } else {
-                map.put(methodName, parseType(typeNodes.get(0)));
+                ret = parseType(typeNodes.get(0));
+                if (isVararg(ret)) {
+                    addError(method, "Method return type cannot be vararg");
+                }
             }
+            map.put(methodName, ret);
         }
         return map;
     }
@@ -213,10 +216,25 @@ public class JmmSymbolTableBuilder {
         for (JmmNode method : classDecl.getChildren(METHOD_DECL)) {
             String methodName = method.get("name");
             List<Symbol> paramList = new ArrayList<>();
-            for (JmmNode param : method.getChildren(PARAM)) {
+            List<JmmNode> paramNodes = method.getChildren(Kind.PARAM.getNodeName());
+            boolean foundVararg = false;
+            for (int i = 0; i < paramNodes.size(); i++) {
+                JmmNode param = paramNodes.get(i);
                 List<JmmNode> tNodes = param.getChildren(TYPE);
                 Type pType = tNodes.isEmpty() ? new Type("unknown", false) : parseType(tNodes.get(0));
                 String pName = param.get("name");
+                if (isVararg(pType)) {
+                    if (i != paramNodes.size() - 1) {
+                        addError(param, "Vararg parameter must be the last parameter");
+                    }
+                    if (foundVararg) {
+                        addError(param, "Only one vararg parameter allowed");
+                    }
+                    if (!pType.getName().equals("int")) {
+                        addError(param, "Vararg type must be 'int...'");
+                    }
+                    foundVararg = true;
+                }
                 paramList.add(new Symbol(pType, pName));
             }
             map.put(methodName, paramList);
@@ -230,8 +248,12 @@ public class JmmSymbolTableBuilder {
             String methodName = method.get("name");
             List<Symbol> locals = new ArrayList<>();
             for (JmmNode localVar : method.getChildren(VAR_DECL)) {
+                if (localVar.getParent() != method) continue;
                 List<JmmNode> tNodes = localVar.getChildren(TYPE);
                 Type localType = tNodes.isEmpty() ? new Type("unknown", false) : parseType(tNodes.get(0));
+                if (isVararg(localType)) {
+                    addError(localVar, "Vararg type not allowed in local variable declarations");
+                }
                 String localName = localVar.get("name");
                 locals.add(new Symbol(localType, localName));
             }
@@ -240,23 +262,67 @@ public class JmmSymbolTableBuilder {
         return map;
     }
 
-    // ====================================================
-    // parseType: Converts a Type node to a Type object
-    // ====================================================
+    // region parseType
+
+    /**
+     * Converts a Type node to a Type object. This method detects vararg if the type's name ends with "..."
+     * or if an attribute "isVararg" is present.
+     */
     private Type parseType(JmmNode typeNode) {
-        if (!typeNode.getKind().equals(TYPE)) {
-            reports.add(newError(typeNode, "Expected node kind 'type', found: " + typeNode.getKind()));
+        if (!typeNode.getKind().equalsIgnoreCase(TYPE)) {
+            addError(typeNode, "Expected node kind 'type', found: " + typeNode.getKind());
             return new Type("unknown", false);
         }
-        String baseName = typeNode.get("name");
-        if (baseName == null) {
-            baseName = "unknown";
-            reports.add(newError(typeNode, "Type node missing 'name' attribute"));
+        // Get base name.
+        String baseName = "";
+        if (typeNode.hasAttribute("name")) {
+            baseName = typeNode.get("name");
+        }
+        if (baseName == null || baseName.isEmpty()) {
+            baseName = typeNode.getChildren().stream()
+                    .map(child -> child.get("value"))
+                    .filter(val -> val != null && !val.isBlank())
+                    .findFirst().orElse("unknown");
+            typeNode.put("name", baseName);
         }
         boolean isArr = false;
         if (typeNode.hasAttribute("isArray")) {
             isArr = Boolean.parseBoolean(typeNode.get("isArray"));
         }
-        return new Type(baseName, isArr);
+        // Detect vararg: if baseName ends with "..."
+        boolean isVararg = false;
+        if (baseName.endsWith("...")) {
+            baseName = baseName.replace("...", "");
+            isVararg = true;
+        }
+        if (typeNode.hasAttribute("isVararg")) {
+            isVararg = Boolean.parseBoolean(typeNode.get("isVararg"));
+        }
+        // Return our custom type with vararg info.
+        return new TypeWithVararg(baseName, isArr, isVararg);
     }
+
+    // endregion
+
+    // region Error Helper
+
+    private void addError(JmmNode node, String message) {
+        reports.add(Report.newError(Stage.SEMANTIC, node.getLine(), node.getColumn(), message, null));
+    }
+
+    // endregion
+
+    // region Vararg Helper
+
+    /**
+     * Helper to check if a Type is vararg.
+     */
+    private boolean isVararg(Type t) {
+        if (t instanceof TypeWithVararg) {
+            return ((TypeWithVararg) t).isVararg();
+        }
+        return false;
+    }
+
+    // endregion
 }
