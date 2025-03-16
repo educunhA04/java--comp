@@ -4,14 +4,13 @@ grammar Javamm;
     package pt.up.fe.comp2025;
 }
 
+// LEXER RULES (no separate STRING token)
 IMPORT         : 'import';
 CLASS          : 'class';
 EXTENDS        : 'extends';
 PUBLIC         : 'public';
 STATIC         : 'static';
 VOID           : 'void';
-MAIN           : 'main';
-STRING         : 'String';
 RETURN         : 'return';
 INT            : 'int';
 BOOLEAN        : 'boolean';
@@ -61,6 +60,9 @@ MULTI_LINE_COMMENT
  : '/*' .*? '*/' -> skip
  ;
 
+
+/* Parser Rules */
+
 program
   : importDecl* classDecl EOF
   ;
@@ -70,7 +72,7 @@ importDecl
   ;
 
 classDecl
-  : CLASS name=ID (EXTENDS ID)? OPEN_CURLY varDecl* methodDecl* CLOSE_CURLY
+  : CLASS name=ID (EXTENDS superClass=ID)? OPEN_CURLY varDecl* methodDecl* CLOSE_CURLY
   ;
 
 varDecl
@@ -78,17 +80,36 @@ varDecl
   ;
 
 methodDecl
-  : (PUBLIC)? (type | VOID) ID OPEN_PAREN (type ID (SEPARATOR type ID)*)? CLOSE_PAREN
-      OPEN_CURLY varDecl* stmt* (RETURN expr STATEMENT_END)? CLOSE_CURLY
-    | (PUBLIC)? STATIC VOID MAIN OPEN_PAREN ID OPEN_BRACKET CLOSE_BRACKET ID CLOSE_PAREN
-      OPEN_CURLY varDecl* stmt* CLOSE_CURLY
+  : (PUBLIC)? (STATIC)? (type | VOID) ID
+    OPEN_PAREN paramList? CLOSE_PAREN
+    OPEN_CURLY varDecl* stmt* (RETURN expr STATEMENT_END)?
+    CLOSE_CURLY
   ;
 
+paramList
+  : paramDecl (SEPARATOR paramDecl)*
+  ;
+
+paramDecl
+  : type ID
+  ;
+
+/**
+ * Allow arrays for any reference type:
+ * The alternatives:
+ *   - int[]
+ *   - int...
+ *   - boolean
+ *   - int
+ *   - ID []   (e.g. String[])
+ *   - ID      (e.g. MyClass)
+ */
 type
   : INT OPEN_BRACKET CLOSE_BRACKET
   | INT TRIPLE_DOTS
   | BOOLEAN
   | INT
+  | ID OPEN_BRACKET CLOSE_BRACKET
   | ID
   ;
 
