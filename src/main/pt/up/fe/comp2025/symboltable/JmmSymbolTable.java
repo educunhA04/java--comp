@@ -6,6 +6,7 @@ import pt.up.fe.comp2025.ast.TypeUtils;
 import pt.up.fe.specs.util.exceptions.NotImplementedException;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class JmmSymbolTable extends AJmmSymbolTable {
 
@@ -69,7 +70,7 @@ public class JmmSymbolTable extends AJmmSymbolTable {
 
     @Override
     public List<Symbol> getParameters(String methodSignature) {
-        return params.get(methodSignature);
+        return params.getOrDefault(methodSignature, new ArrayList<>());
     }
 
     @Override
@@ -81,4 +82,21 @@ public class JmmSymbolTable extends AJmmSymbolTable {
     public String toString() {
         return print();
     }
+
+    public List<String> getVarargsMethods() {
+        return methods.stream()
+                .filter(method -> params.get(method).stream()
+                        .anyMatch(param -> param.getType().getName().endsWith("...")))
+                .collect(Collectors.toList());
+    }
+
+    public boolean hasMethod(String methodName) {
+        return methods.contains(methodName);
+    }
+
+    public boolean hasField(String fieldName) {
+        return fields.stream().anyMatch(field -> field.getName().equals(fieldName));
+    }
+
+
 }

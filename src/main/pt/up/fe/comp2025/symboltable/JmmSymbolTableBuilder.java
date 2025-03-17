@@ -92,22 +92,43 @@ public class JmmSymbolTableBuilder {
         return returnTypes;
     }
 
+    private void validateNoDuplicates(List<?> elements, String elementType) {
+        Set<Object> uniqueElements = new HashSet<>();
+        for (Object elem : elements) {
+            if (!uniqueElements.add(elem)) {
+                reports.add(Report.newError(pt.up.fe.comp.jmm.report.Stage.SEMANTIC, -1, -1,
+                        elementType + " duplication found: " + elem, null));
+            }
+        }
+    }
+
+
     private Map<String, List<Symbol>> buildParams(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
-        for (JmmNode method : classDecl.getChildren()) {
-            if (!method.getKind().equals("NormalMethodDecl")) continue;
 
-            String methodName = method.get("name");
+        for (JmmNode method : classDecl.getChildren()) {
+            if (!method.getKind().equals("NormalMethodDecl") && !method.getKind().equals("MainMethodDecl"))
+                continue;
+
+            String methodName = method.getKind().equals("MainMethodDecl") ? "main" : method.get("name");
             List<Symbol> paramList = new ArrayList<>();
-            for (JmmNode param : method.getChildren("ParamDecl")) {
-                Type type = TypeUtils.convertType(param.getChild(0));
-                String name = param.get("name");
-                paramList.add(new Symbol(type, name));
+
+            // Verificação se o nó ParamList existe e percorre corretamente os nós ParamDecl
+            for (JmmNode paramListNode : method.getChildren("ParamList")) {
+                for (JmmNode param : paramListNode.getChildren("ParamDecl")) {
+                    Type type = TypeUtils.convertType(param.getChild(0));
+                    String name = param.get("name");
+
+                    paramList.add(new Symbol(type, name));
+                }
             }
+
             map.put(methodName, paramList);
         }
+
         return map;
     }
+
 
     private Map<String, List<Symbol>> buildLocals(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
