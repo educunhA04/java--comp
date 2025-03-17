@@ -6,7 +6,6 @@ import pt.up.fe.specs.util.SpecsStrings;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Enum that mirrors the nodes that are supported by the AST.
@@ -14,20 +13,50 @@ import java.util.Set;
  * This enum allows to handle nodes in a safer and more flexible way that using strings with the names of the nodes.
  */
 public enum Kind {
+    // Already in Kind
+    NORMAL_METHOD_DECL,
+    MAIN_METHOD_DECL,
     PROGRAM,
     CLASS_DECL,
     VAR_DECL,
     TYPE,
     METHOD_DECL,
-    PARAM,
+    PARAM_DECL,
     STMT,
     ASSIGN_STMT,
     RETURN_STMT,
     EXPR,
     BINARY_EXPR,
     INTEGER_LITERAL,
-    VAR_REF_EXPR;
+    VAR_REF_EXPR,
 
+    // Newly added to match grammar
+    IMPORT_DECL,
+    IMPORT_PART_LIST,
+    IMPORT_PART,
+    PARAM_LIST,
+    INT_ARRAY_TYPE,
+    INT_TYPE,
+    BOOLEAN_TYPE,
+    CLASS_TYPE,
+    BLOCK_STMT,
+    IF_STMT,
+    WHILE_STMT,
+    EXPR_STMT,
+    ARRAY_ASSIGN_STMT,
+    UNARY_EXPR,
+    PAREN_EXPR,
+    NEW_CLASS_EXPR,
+    NEW_ARRAY_EXPR,
+    ARRAY_INIT_EXPR,
+    THIS_EXPR,
+    TRUE_EXPR,
+    FALSE_EXPR,
+    METHOD_CALL_EXPR,
+    LENGTH_EXPR,
+    ARRAY_ACCESS_EXPR,
+    LOCAL_METHOD_CALL_EXPR,
+    NEW_OBJECT_ARRAY_EXPR;
 
     private final String name;
 
@@ -40,7 +69,6 @@ public enum Kind {
     }
 
     public static Kind fromString(String kind) {
-
         for (Kind k : Kind.values()) {
             if (k.getNodeName().equals(kind)) {
                 return k;
@@ -52,11 +80,9 @@ public enum Kind {
     public static List<String> toNodeName(Kind firstKind, Kind... otherKinds) {
         var nodeNames = new ArrayList<String>();
         nodeNames.add(firstKind.getNodeName());
-
-        for(Kind kind : otherKinds) {
+        for (Kind kind : otherKinds) {
             nodeNames.add(kind.getNodeName());
         }
-
         return nodeNames;
     }
 
@@ -69,58 +95,27 @@ public enum Kind {
         return getNodeName();
     }
 
-    /**
-     * Tests if the given JmmNode has the same kind as this type.
-     *
-     * @param node
-     * @return
-     */
     public boolean check(JmmNode node) {
         return node.isInstance(this);
     }
 
-    /**
-     * Performs a check and throws if the test fails. Otherwise, does nothing.
-     *
-     * @param node
-     */
     public void checkOrThrow(JmmNode node) {
-
         if (!check(node)) {
             throw new RuntimeException("Node '" + node + "' is not a '" + getNodeName() + "'");
         }
     }
 
-    /**
-     * Performs a check on all kinds to test and returns false if none matches. Otherwise, returns true.
-     *
-     * @param node
-     * @param kindsToTest
-     * @return
-     */
     public static boolean check(JmmNode node, Kind... kindsToTest) {
-
         for (Kind k : kindsToTest) {
-
-            // if any matches, return successfully
             if (k.check(node)) {
-
                 return true;
             }
         }
-
         return false;
     }
 
-    /**
-     * Performs a check an all kinds to test and throws if none matches. Otherwise, does nothing.
-     *
-     * @param node
-     * @param kindsToTest
-     */
     public static void checkOrThrow(JmmNode node, Kind... kindsToTest) {
         if (!check(node, kindsToTest)) {
-            // throw if none matches
             throw new RuntimeException("Node '" + node + "' is not any of " + Arrays.asList(kindsToTest));
         }
     }

@@ -7,106 +7,122 @@ import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
 import pt.up.fe.comp2025.ast.Kind;
 import pt.up.fe.comp2025.ast.TypeUtils;
-import pt.up.fe.specs.util.SpecsCheck;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import static pt.up.fe.comp2025.ast.Kind.*;
+import java.util.*;
 
 public class JmmSymbolTableBuilder {
 
-    // In case we want to already check for some semantic errors during symbol table building.
-    private List<Report> reports;
+    private final List<Report> reports = new ArrayList<>();
 
     public List<Report> getReports() {
         return reports;
     }
 
-    private static Report newError(JmmNode node, String message) {
-        return Report.newError(
-                Stage.SEMANTIC,
-                node.getLine(),
-                node.getColumn(),
-                message,
-                null);
-    }
-
     public JmmSymbolTable build(JmmNode root) {
+        List<String> imports = buildImports(root);
 
-        reports = new ArrayList<>();
+        Optional<JmmNode> maybeClassDecl = root.getChildren().stream()
+                .filter(child -> Kind.CLASS_DECL.check(child))
+                .findFirst();
 
-        // TODO: After your grammar supports more things inside the program (e.g., imports) you will have to change this
-        var classDecl = root.getChild(0);
-        SpecsCheck.checkArgument(Kind.CLASS_DECL.check(classDecl), () -> "Expected a class declaration: " + classDecl);
-        String className = classDecl.get("name");
-        var methods = buildMethods(classDecl);
-        var returnTypes = buildReturnTypes(classDecl);
-        var params = buildParams(classDecl);
-        var locals = buildLocals(classDecl);
-
-        return new JmmSymbolTable(className, methods, returnTypes, params, locals);
-    }
-
-
-    private Map<String, Type> buildReturnTypes(JmmNode classDecl) {
-        Map<String, Type> map = new HashMap<>();
-
-        for (var method : classDecl.getChildren(METHOD_DECL)) {
-            var name = method.get("name");
-            // TODO: After you add more types besides 'int', you will have to update this
-            var returnType = TypeUtils.newIntType();
-            map.put(name, returnType);
+        if (maybeClassDecl.isEmpty()) {
+            reports.add(Report.newError(pt.up.fe.comp.jmm.report.Stage.SEMANTIC, -1, -1,
+                    "No class declaration found in AST", null));
+            throw new RuntimeException("No class declaration found in AST");
         }
 
-        return map;
+        JmmNode classDecl = maybeClassDecl.get();
+        String className = classDecl.get("name");
+        String superClass = classDecl.hasAttribute("superClass") ? classDecl.get("superClass") : null;
+
+        List<Symbol> fields = buildFields(classDecl);
+        List<String> methods = buildMethods(classDecl);
+        Map<String, Type> returnTypes = buildReturnTypes(classDecl);
+        Map<String, List<Symbol>> params = buildParams(classDecl);
+        Map<String, List<Symbol>> locals = buildLocals(classDecl);
+
+        return new JmmSymbolTable(imports, className, superClass, fields, methods, returnTypes, params, locals);
     }
 
+    private List<String> buildImports(JmmNode root) {
+        List<String> imports = new ArrayList<>();
+        for (JmmNode importDecl : root.getChildren("ImportDecl")) {
+            List<String> importParts = new ArrayList<>();
+            for (JmmNode part : importDecl.getChildren("ImportPart")) {
+                importParts.add(part.get("name"));
+            }
+            imports.add(String.join(".", importParts));
+        }
+        return imports;
+    }
+
+    private List<Symbol> buildFields(JmmNode classDecl) {
+        List<Symbol> fields = new ArrayList<>();
+        for (JmmNode varDecl : classDecl.getChildren("VarDecl")) {
+            Type type = TypeUtils.convertType(varDecl.getChild(0));
+            String name = varDecl.get("name");
+            fields.add(new Symbol(type, name));
+        }
+        return fields;
+    }
+
+    private List<String> buildMethods(JmmNode classDecl) {
+        List<String> methods = new ArrayList<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (method.getKind().equals("NormalMethodDecl")) {
+                methods.add(method.get("name"));
+            } else if (method.getKind().equals("MainMethodDecl")) {
+                methods.add("main");
+            }
+        }
+        return methods;
+    }
+
+    private Map<String, Type> buildReturnTypes(JmmNode classDecl) {
+        Map<String, Type> returnTypes = new HashMap<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (method.getKind().equals("NormalMethodDecl")) {
+                String name = method.get("name");
+                Type returnType = TypeUtils.convertType(method.getChild(0));
+                returnTypes.put(name, returnType);
+            } else if (method.getKind().equals("MainMethodDecl")) {
+                returnTypes.put("main", new Type("void", false));
+            }
+        }
+        return returnTypes;
+    }
 
     private Map<String, List<Symbol>> buildParams(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (!method.getKind().equals("NormalMethodDecl")) continue;
 
-        for (var method : classDecl.getChildren(METHOD_DECL)) {
-            var name = method.get("name");
-            var params = method.getChildren(PARAM).stream()
-                    // TODO: When you support new types, this code has to be updated
-                    .map(param -> new Symbol(TypeUtils.newIntType(), param.get("name")))
-                    .toList();
-
-            map.put(name, params);
+            String methodName = method.get("name");
+            List<Symbol> paramList = new ArrayList<>();
+            for (JmmNode param : method.getChildren("ParamDecl")) {
+                Type type = TypeUtils.convertType(param.getChild(0));
+                String name = param.get("name");
+                paramList.add(new Symbol(type, name));
+            }
+            map.put(methodName, paramList);
         }
-
         return map;
     }
 
     private Map<String, List<Symbol>> buildLocals(JmmNode classDecl) {
-
-        var map = new HashMap<String, List<Symbol>>();
-
-        for (var method : classDecl.getChildren(METHOD_DECL)) {
-            var name = method.get("name");
-            var locals = method.getChildren(VAR_DECL).stream()
-                    // TODO: When you support new types, this code has to be updated
-                    .map(varDecl -> new Symbol(TypeUtils.newIntType(), varDecl.get("name")))
-                    .toList();
-
-
-            map.put(name, locals);
+        Map<String, List<Symbol>> map = new HashMap<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (method.getKind().equals("NormalMethodDecl") || method.getKind().equals("MainMethodDecl")) {
+                String methodName = method.getKind().equals("MainMethodDecl") ? "main" : method.get("name");
+                List<Symbol> localList = new ArrayList<>();
+                for (JmmNode varDecl : method.getChildren("VarDecl")) {
+                    Type type = TypeUtils.convertType(varDecl.getChild(0));
+                    String name = varDecl.get("name");
+                    localList.add(new Symbol(type, name));
+                }
+                map.put(methodName, localList);
+            }
         }
-
         return map;
     }
-
-    private List<String> buildMethods(JmmNode classDecl) {
-
-        var methods = classDecl.getChildren(METHOD_DECL).stream()
-                .map(method -> method.get("name"))
-                .toList();
-
-        return methods;
-    }
-
-
 }
