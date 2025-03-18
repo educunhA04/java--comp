@@ -7,120 +7,89 @@ import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
 import pt.up.fe.comp2025.ast.Kind;
 import pt.up.fe.comp2025.ast.TypeUtils;
-import pt.up.fe.specs.util.SpecsCheck;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
-import static pt.up.fe.comp2025.ast.Kind.*;
+import java.util.*;
 
 public class JmmSymbolTableBuilder {
 
-    // List of reports produced during symbol table building.
-    private List<Report> reports;
+    private final List<Report> reports = new ArrayList<>();
 
     public List<Report> getReports() {
         return reports;
     }
 
-    private static Report newError(JmmNode node, String message) {
-        return Report.newError(
-                Stage.SEMANTIC,
-                node.getLine(),
-                node.getColumn(),
-                message,
-                null);
-    }
-
     public JmmSymbolTable build(JmmNode root) {
-
-        reports = new ArrayList<>();
-
-        // Build the list of imports.
         List<String> imports = buildImports(root);
 
-        // Find the class declaration node.
-        JmmNode classDecl = root.getChildren().stream()
-                .filter(child -> CLASS_DECL.check(child))
-                .findFirst()
-                .orElseThrow(() -> new RuntimeException("Expected a class declaration"));
+        Optional<JmmNode> maybeClassDecl = root.getChildren().stream()
+                .filter(child -> child.getKind().equals(Kind.CLASS_DECL.getNodeName()))
+                .findFirst();
 
+        if (maybeClassDecl.isEmpty()) {
+            reports.add(Report.newError(Stage.SEMANTIC, -1, -1,
+                    "No class declaration found in AST", null));
+            throw new RuntimeException("No class declaration found in AST");
+        }
+
+        JmmNode classDecl = maybeClassDecl.get();
         String className = classDecl.get("name");
+        String superClass = classDecl.hasAttribute("superClass") ? classDecl.get("superClass") : null;
 
-        // Determine superclass.
-        // Determine superclass.
-        String superClass = "Object";
-        if (classDecl.hasAttribute("extends")) {
-            superClass = classDecl.get("extends");
-        } else if (!classDecl.getChildren(Kind.EXTENDS).isEmpty()) {
-            superClass = classDecl.getChildren(Kind.EXTENDS).get(0).get("name");
-        } else {
-            // Fallback: scan the children for a token "extends" and use the next token as the superclass.
-            List<JmmNode> children = classDecl.getChildren();
-            for (int i = 0; i < children.size() - 1; i++) {
-                JmmNode current = children.get(i);
-                if (current.hasAttribute("value")) {
-                    String token = current.get("value");
-                    if ("extends".equals(token)) {
-                        JmmNode next = children.get(i + 1);
-                        String candidate = null;
-                        if (next.hasAttribute("value")) {
-                            candidate = next.get("value");
-                        } else if (next.hasAttribute("name")) {
-                            candidate = next.get("name");
-                        }
-                        if (candidate != null && !candidate.isEmpty()) {
-                            superClass = candidate;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Build fields: assume that only the first VAR_DECL encountered (before any METHOD_DECL) is a field.
-        List<Symbol> fields = new ArrayList<>();
-        for (JmmNode child : classDecl.getChildren()) {
-            if (child.isInstance(METHOD_DECL))
-                break;
-            if (child.isInstance(VAR_DECL)) {
-                // Add only the first field.
-                fields.add(new Symbol(TypeUtils.newIntType(), child.get("name")));
-                break;
-            }
-        }
-
-        // Build methods: include all METHOD_DECL nodes.
-        List<JmmNode> methodNodes = classDecl.getChildren(METHOD_DECL);
-        List<String> methods = methodNodes.stream()
-                .map(method -> method.get("name"))
-                .collect(Collectors.toList());
-
-        // Build return types for each method (assume int for now).
-        Map<String, Type> returnTypes = new HashMap<>();
-        for (JmmNode method : methodNodes) {
-            String name = method.get("name");
-            returnTypes.put(name, TypeUtils.newIntType());
-        }
-
-        // Build parameters for each method.
+        List<Symbol> fields = buildFields(classDecl);
+        List<String> methods = buildMethods(classDecl);
+        Map<String, Type> returnTypes = buildReturnTypes(classDecl);
         Map<String, List<Symbol>> params = buildParams(classDecl);
-
-        // Build local variables for each method.
         Map<String, List<Symbol>> locals = buildLocals(classDecl);
 
-        return new JmmSymbolTable(className, superClass, imports, fields, methods, returnTypes, params, locals);
+        return new JmmSymbolTable(imports, className, superClass, fields, methods, returnTypes, params, locals);
     }
 
-    // Builds a list of imported classes from IMPORT_DECL nodes.
-    public List<String> buildImports(JmmNode root) {
-        return root.getChildren(Kind.IMPORT_DECL)
-                .stream()
-                .map(this::buildImportName)
-                .collect(Collectors.toList());
+    private List<String> buildImports(JmmNode root) {
+        List<String> imports = new ArrayList<>();
+        for (JmmNode importDecl : root.getChildren(Kind.IMPORT_DECL.getNodeName())) {
+            List<String> importParts = new ArrayList<>();
+            for (JmmNode part : importDecl.getChildren(Kind.IMPORT_PART.getNodeName())) {
+                importParts.add(part.get("name"));
+            }
+            imports.add(String.join(".", importParts));
+        }
+        return imports;
+    }
+
+    private List<Symbol> buildFields(JmmNode classDecl) {
+        List<Symbol> fields = new ArrayList<>();
+        for (JmmNode varDecl : classDecl.getChildren(Kind.VAR_DECL.getNodeName())) {
+            Type type = TypeUtils.convertType(varDecl.getChild(0));
+            String name = varDecl.get("name");
+            fields.add(new Symbol(type, name));
+        }
+        return fields;
+    }
+
+    private List<String> buildMethods(JmmNode classDecl) {
+        List<String> methods = new ArrayList<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) {
+                methods.add(method.get("name"));
+            } else if (method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
+                methods.add("main");
+            }
+        }
+        return methods;
+    }
+
+    private Map<String, Type> buildReturnTypes(JmmNode classDecl) {
+        Map<String, Type> returnTypes = new HashMap<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) {
+                String name = method.get("name");
+                Type returnType = TypeUtils.convertType(method.getChild(0));
+                returnTypes.put(name, returnType);
+            } else if (method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
+                returnTypes.put("main", new Type("void", false));
+            }
+        }
+        return returnTypes;
     }
 
     private String buildImportName(JmmNode importNode) {
@@ -138,50 +107,27 @@ public class JmmSymbolTableBuilder {
     private Map<String, List<Symbol>> buildParams(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
 
-        for (JmmNode method : classDecl.getChildren(METHOD_DECL)) {
-            String methodName = method.get("name");
-            List<Symbol> methodParams = new ArrayList<>();
+        for (JmmNode method : classDecl.getChildren()) {
+            if (!method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName()) &&
+                    !method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName()))
+                continue;
 
-            // First, try to get children with kind PARAM.
-            List<JmmNode> paramNodes = method.getChildren(Kind.PARAM);
-            if (paramNodes.isEmpty()) {
-                // Alternative: try to get a child with node name "paramList"
-                List<JmmNode> paramListNodes = method.getChildren("paramList");
-                if (paramListNodes != null && !paramListNodes.isEmpty()) {
-                    paramNodes = paramListNodes.get(0).getChildren();
+            String methodName = method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName()) ? "main" : method.get("name");
+            List<Symbol> paramList = new ArrayList<>();
+
+            for (JmmNode paramListNode : method.getChildren("ParamList")) {
+                for (JmmNode param : paramListNode.getChildren("ParamDecl")) {
+                    Type type = TypeUtils.convertType(param.getChild(0));
+                    boolean isVarargs = param.toString().contains("...");
+                    if (isVarargs && !type.isArray()) {
+                        type = new Type(type.getName() + "...", true);
+                    }
+                    String name = param.get("name");
+                    paramList.add(new Symbol(type, name));
                 }
             }
-            if (!paramNodes.isEmpty()) {
-                for (JmmNode param : paramNodes) {
-                    methodParams.add(new Symbol(TypeUtils.newIntType(), param.get("name")));
-                }
-            } else if (method.hasAttribute("parameters")) {
-                // Alternatively, if there's a "parameters" attribute, parse it.
-                String paramsAttr = method.get("parameters");
-                // Expected format: "int a, int b, int c"
-                String[] parts = paramsAttr.split(",");
-                for (String part : parts) {
-                    part = part.trim();
-                    if (!part.isEmpty()) {
-                        String[] tokens = part.split(" ");
-                        String paramName = tokens[tokens.length - 1];
-                        methodParams.add(new Symbol(TypeUtils.newIntType(), paramName));
-                    }
-                }
-            } else if (method.hasAttribute("params")) {
-                // Fallback for "params" attribute.
-                String paramsAttr = method.get("params");
-                String[] parts = paramsAttr.split(",");
-                for (String part : parts) {
-                    part = part.trim();
-                    if (!part.isEmpty()) {
-                        String[] tokens = part.split(" ");
-                        String paramName = tokens[tokens.length - 1];
-                        methodParams.add(new Symbol(TypeUtils.newIntType(), paramName));
-                    }
-                }
-            }
-            map.put(methodName, methodParams);
+
+            map.put(methodName, paramList);
         }
         return map;
     }
@@ -189,13 +135,18 @@ public class JmmSymbolTableBuilder {
     // Builds local variables for each method.
     private Map<String, List<Symbol>> buildLocals(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
-        for (JmmNode method : classDecl.getChildren(METHOD_DECL)) {
-            String methodName = method.get("name");
-            List<Symbol> locals = method.getChildren(VAR_DECL)
-                    .stream()
-                    .map(varDecl -> new Symbol(TypeUtils.newIntType(), varDecl.get("name")))
-                    .collect(Collectors.toList());
-            map.put(methodName, locals);
+        for (JmmNode method : classDecl.getChildren()) {
+            if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName()) ||
+                    method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
+                String methodName = method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName()) ? "main" : method.get("name");
+                List<Symbol> localList = new ArrayList<>();
+                for (JmmNode varDecl : method.getChildren(Kind.VAR_DECL.getNodeName())) {
+                    Type type = TypeUtils.convertType(varDecl.getChild(0));
+                    String name = varDecl.get("name");
+                    localList.add(new Symbol(type, name));
+                }
+                map.put(methodName, localList);
+            }
         }
         return map;
     }

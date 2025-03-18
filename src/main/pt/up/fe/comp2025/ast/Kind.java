@@ -8,6 +8,9 @@ import java.util.Arrays;
 import java.util.List;
 
 public enum Kind {
+    // Already in Kind
+    NORMAL_METHOD_DECL,
+    MAIN_METHOD_DECL,
     PROGRAM,
     IMPORT_DECL,
     CLASS_DECL,
@@ -15,14 +18,42 @@ public enum Kind {
     VAR_DECL,
     TYPE,
     METHOD_DECL,
-    PARAM,         // New: formal parameter declaration
+    PARAM_DECL,
     STMT,
     ASSIGN_STMT,
     RETURN_STMT,
     EXPR,
     BINARY_EXPR,
     INTEGER_LITERAL,
-    VAR_REF_EXPR;
+    VAR_REF_EXPR,
+
+    // Newly added to match grammar
+    IMPORT_DECL,
+    IMPORT_PART_LIST,
+    IMPORT_PART,
+    PARAM_LIST,
+    INT_ARRAY_TYPE,
+    INT_TYPE,
+    BOOLEAN_TYPE,
+    CLASS_TYPE,
+    BLOCK_STMT,
+    IF_STMT,
+    WHILE_STMT,
+    EXPR_STMT,
+    ARRAY_ASSIGN_STMT,
+    UNARY_EXPR,
+    PAREN_EXPR,
+    NEW_CLASS_EXPR,
+    NEW_ARRAY_EXPR,
+    ARRAY_INIT_EXPR,
+    THIS_EXPR,
+    TRUE_EXPR,
+    FALSE_EXPR,
+    METHOD_CALL_EXPR,
+    LENGTH_EXPR,
+    ARRAY_ACCESS_EXPR,
+    LOCAL_METHOD_CALL_EXPR,
+    NEW_OBJECT_ARRAY_EXPR;
 
     private final String name;
 
