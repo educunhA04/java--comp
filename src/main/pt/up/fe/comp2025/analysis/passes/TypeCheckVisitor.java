@@ -216,11 +216,13 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                 }
                 return new Type(arrayType.getName(), false);
             }
-            case "ArrayLiteralExpr": {
-                // Trata literal de array, por exemplo: [ expr, expr, ... ]
+
+            case "ArrayLiteralExpr":
+            case "ArrayInitExpr": {
+                // Treat array literal, e.g. [ expr, expr, ... ]
                 List<JmmNode> elements = expr.getChildren();
                 if (elements.isEmpty())
-                    return new Type("int", true); // assume int[] por padrão
+                    return new Type("int", true); // default: assume int[]
                 Type firstType = getExprType(elements.get(0));
                 for (JmmNode element : elements) {
                     Type elemType = getExprType(element);
@@ -232,6 +234,7 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                 }
                 return new Type(firstType.getName(), true);
             }
+
             case "ThisExpr":
                 return new Type(table.getClassName(), false);
             default:
