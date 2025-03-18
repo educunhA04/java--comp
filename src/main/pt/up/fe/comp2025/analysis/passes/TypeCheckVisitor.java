@@ -28,7 +28,7 @@ public class TypeCheckVisitor extends AnalysisVisitor {
 
     @Override
     public Void visit(JmmNode node, SymbolTable table) {
-        this.table = table; // Armazena a symbol table para uso nas verificações
+        this.table = table; // store the symbol table for use in checks
         super.visit(node, table);
         return null;
     }
@@ -96,7 +96,7 @@ public class TypeCheckVisitor extends AnalysisVisitor {
     }
 
     /**
-     * Inferência de tipos para expressões com verificação semântica.
+     * Infer the type of an expression.
      */
     private Type getExprType(JmmNode expr) {
         switch (expr.getKind()) {
@@ -114,21 +114,25 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                 Type left = getExprType(expr.getChild(0));
                 Type right = getExprType(expr.getChild(1));
                 if (operator.equals("+") || operator.equals("-") || operator.equals("*") || operator.equals("/")) {
-                    if (!left.getName().equals("int") || left.isArray() || !right.getName().equals("int") || right.isArray()) {
+                    if (!left.getName().equals("int") || left.isArray() ||
+                            !right.getName().equals("int") || right.isArray()) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                 "Arithmetic operations require int operands.", null));
                         return new Type("invalid", false);
                     }
                     return new Type("int", false);
-                } else if (operator.equals("<") || operator.equals(">") || operator.equals("<=") || operator.equals(">=")) {
-                    if (!left.getName().equals("int") || left.isArray() || !right.getName().equals("int") || right.isArray()) {
+                } else if (operator.equals("<") || operator.equals(">") ||
+                        operator.equals("<=") || operator.equals(">=")) {
+                    if (!left.getName().equals("int") || left.isArray() ||
+                            !right.getName().equals("int") || right.isArray()) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                 "Relational operations require int operands.", null));
                         return new Type("invalid", false);
                     }
                     return new Type("boolean", false);
                 } else if (operator.equals("&&") || operator.equals("||")) {
-                    if (!left.getName().equals("boolean") || left.isArray() || !right.getName().equals("boolean") || right.isArray()) {
+                    if (!left.getName().equals("boolean") || left.isArray() ||
+                            !right.getName().equals("boolean") || right.isArray()) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                 "Logical operations require boolean operands.", null));
                         return new Type("invalid", false);
@@ -147,23 +151,25 @@ public class TypeCheckVisitor extends AnalysisVisitor {
             }
             case "MethodCallExpr":
             case "LocalMethodCallExpr": {
+                // Distinguish between local and external calls if necessary.
                 String methodName;
                 if (expr.getKind().equals("LocalMethodCallExpr"))
                     methodName = expr.get("name");
                 else
                     methodName = expr.get("methodName");
                 if (table.getMethods().contains(methodName)) {
-                    // Verifica compatibilidade dos argumentos
                     List<Symbol> params = table.getParameters(methodName);
                     List<JmmNode> arguments = expr.getChildren("Argument");
-                    boolean hasVarargs = !params.isEmpty() && params.get(params.size() - 1).getType().isArray();
+                    // --- Varargs checking snippet ---
+                    boolean hasVarargs = !params.isEmpty() && params.get(params.size()-1).getType().isArray();
                     int fixedCount = hasVarargs ? params.size() - 1 : params.size();
-                    if ((!hasVarargs && arguments.size() != params.size()) ||
-                            (hasVarargs && arguments.size() < fixedCount)) {
+                    if (( !hasVarargs && arguments.size() != params.size() ) ||
+                            ( hasVarargs && arguments.size() < fixedCount )) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                 "Method call argument count mismatch in call to '" + methodName + "'.", null));
                         return new Type("invalid", false);
                     }
+                    // Check fixed argument types:
                     for (int i = 0; i < fixedCount; i++) {
                         Type argType = getExprType(arguments.get(i));
                         if (!isAssignable(params.get(i).getType(), argType)) {
@@ -172,6 +178,7 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                             return new Type("invalid", false);
                         }
                     }
+                    // Check varargs arguments, if any:
                     if (hasVarargs) {
                         Type varargType = new Type(params.get(params.size()-1).getType().getName(), false);
                         for (int i = fixedCount; i < arguments.size(); i++) {
@@ -185,6 +192,7 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                     }
                     return table.getReturnType(methodName);
                 } else {
+                    // For local method calls, issue an error.
                     addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                             "Method '" + methodName + "' is not declared.", null));
                     return new Type("invalid", false);
@@ -216,10 +224,8 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                 }
                 return new Type(arrayType.getName(), false);
             }
-
             case "ArrayLiteralExpr":
             case "ArrayInitExpr": {
-                // Treat array literal, e.g. [ expr, expr, ... ]
                 List<JmmNode> elements = expr.getChildren();
                 if (elements.isEmpty())
                     return new Type("int", true); // default: assume int[]
@@ -234,7 +240,6 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                 }
                 return new Type(firstType.getName(), true);
             }
-
             case "ThisExpr":
                 return new Type(table.getClassName(), false);
             default:
@@ -243,26 +248,44 @@ public class TypeCheckVisitor extends AnalysisVisitor {
     }
 
     private Type getVariableType(String name) {
-        var local = table.getLocalVariables(currentMethod).stream().filter(v -> v.getName().equals(name)).findFirst();
+        var local = table.getLocalVariables(currentMethod).stream()
+                .filter(v -> v.getName().equals(name))
+                .findFirst();
         if (local.isPresent())
             return local.get().getType();
-        var param = table.getParameters(currentMethod).stream().filter(p -> p.getName().equals(name)).findFirst();
+        var param = table.getParameters(currentMethod).stream()
+                .filter(p -> p.getName().equals(name))
+                .findFirst();
         if (param.isPresent())
             return param.get().getType();
-        var field = table.getFields().stream().filter(f -> f.getName().equals(name)).findFirst();
+        var field = table.getFields().stream()
+                .filter(f -> f.getName().equals(name))
+                .findFirst();
         return field.map(Symbol::getType).orElse(null);
     }
 
     private boolean isAssignable(Type target, Type source) {
         if (target.equals(source))
             return true;
-        // Verificação simples de herança (upcasting) – pode ser aprimorada
-        String superClass = source.getName();
-        while ((superClass = getSuperClassName(superClass)) != null) {
+        // Allow assignment between external object types:
+        if (!isPrimitive(target) && !isPrimitive(source)
+                && !target.getName().equals(table.getClassName())
+                && !source.getName().equals(table.getClassName())) {
+            return true;
+        }
+        // Otherwise, check inheritance chain for local classes:
+        String superClass = getSuperClassName(source.getName());
+        while (superClass != null) {
             if (superClass.equals(target.getName()))
                 return true;
+            superClass = getSuperClassName(superClass);
         }
         return false;
+    }
+
+    private boolean isPrimitive(Type type) {
+        String name = type.getName();
+        return name.equals("int") || name.equals("boolean") || name.equals("void");
     }
 
     private String getSuperClassName(String className) {
