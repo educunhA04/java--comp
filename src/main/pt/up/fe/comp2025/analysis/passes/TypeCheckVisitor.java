@@ -151,20 +151,20 @@ public class TypeCheckVisitor extends AnalysisVisitor {
             }
             case "MethodCallExpr":
             case "LocalMethodCallExpr": {
-                // Distinguish between local and external calls if necessary.
-                String methodName;
-                if (expr.getKind().equals("LocalMethodCallExpr"))
-                    methodName = expr.get("name");
-                else
-                    methodName = expr.get("methodName");
+                boolean isLocal = expr.getKind().equals("LocalMethodCallExpr");
+                String methodName = isLocal ? expr.get("name") : expr.get("methodName");
+                if (methodName == null) {
+                    addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
+                            "Expected method name in method call node", null));
+                    return new Type("invalid", false);
+                }
                 if (table.getMethods().contains(methodName)) {
                     List<Symbol> params = table.getParameters(methodName);
                     List<JmmNode> arguments = expr.getChildren("Argument");
-                    // --- Varargs checking snippet ---
                     boolean hasVarargs = !params.isEmpty() && params.get(params.size()-1).getType().isArray();
                     int fixedCount = hasVarargs ? params.size() - 1 : params.size();
-                    if (( !hasVarargs && arguments.size() != params.size() ) ||
-                            ( hasVarargs && arguments.size() < fixedCount )) {
+                    if ((!hasVarargs && arguments.size() != params.size()) ||
+                            (hasVarargs && arguments.size() < fixedCount)) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                 "Method call argument count mismatch in call to '" + methodName + "'.", null));
                         return new Type("invalid", false);
@@ -192,12 +192,23 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                     }
                     return table.getReturnType(methodName);
                 } else {
-                    // For local method calls, issue an error.
-                    addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                            "Method '" + methodName + "' is not declared.", null));
-                    return new Type("invalid", false);
+                    // For local method calls:
+                    if (isLocal) {
+                        // If the current class has a superclass, assume the method is inherited.
+                        if (table.getSuper() != null) {
+                            return new Type("undefined", false);
+                        } else {
+                            addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
+                                    "Method '" + methodName + "' is not declared.", null));
+                            return new Type("invalid", false);
+                        }
+                    }
+                    // For external calls, assume the method is inherited/imported.
+                    return new Type("undefined", false);
                 }
             }
+
+
             case "NewClassExpr":
                 return new Type(expr.get("name"), false);
             case "NewArrayExpr": {
