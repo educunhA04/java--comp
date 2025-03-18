@@ -276,15 +276,19 @@ public class TypeCheckVisitor extends AnalysisVisitor {
     }
 
     private boolean isAssignable(Type target, Type source) {
+        // Se o tipo fonte for "undefined", consideramos que é compatível com qualquer tipo.
+        if (source.getName().equals("undefined"))
+            return true;
+
         if (target.equals(source))
             return true;
-        // Allow assignment between external object types:
+        // Permite atribuição entre tipos de objetos externos:
         if (!isPrimitive(target) && !isPrimitive(source)
                 && !target.getName().equals(table.getClassName())
                 && !source.getName().equals(table.getClassName())) {
             return true;
         }
-        // Otherwise, check inheritance chain for local classes:
+        // Verifica a cadeia de herança para classes locais:
         String superClass = getSuperClassName(source.getName());
         while (superClass != null) {
             if (superClass.equals(target.getName()))
@@ -293,6 +297,7 @@ public class TypeCheckVisitor extends AnalysisVisitor {
         }
         return false;
     }
+
 
     private boolean isPrimitive(Type type) {
         String name = type.getName();
