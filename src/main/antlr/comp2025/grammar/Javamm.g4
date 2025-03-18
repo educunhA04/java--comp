@@ -25,8 +25,15 @@ classDecl
     ;
 
 varDecl
-    : type name=ID ';'
-    ;
+  : type ID STATEMENT_END
+  ;
+
+methodDecl
+  : (PUBLIC)? (type | VOID) ID OPEN_PAREN (type ID (SEPARATOR type ID)*)? CLOSE_PAREN
+      OPEN_CURLY varDecl* stmt* (RETURN expr STATEMENT_END)? CLOSE_CURLY
+    | (PUBLIC)? STATIC VOID MAIN OPEN_PAREN STRING OPEN_BRACKET CLOSE_BRACKET ID CLOSE_PAREN
+      OPEN_CURLY varDecl* stmt* CLOSE_CURLY
+  ;
 
 methodDecl
     : 'public'? type name=ID '(' paramList? ')' '{' (varDecl | stmt)* returnDecl '}' #NormalMethodDecl

@@ -5,8 +5,8 @@ import pt.up.fe.comp.jmm.analysis.table.Type;
 import pt.up.fe.comp2025.ast.TypeUtils;
 import pt.up.fe.specs.util.exceptions.NotImplementedException;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.List;
+import java.util.Map;
 
 public class JmmSymbolTable extends AJmmSymbolTable {
 
