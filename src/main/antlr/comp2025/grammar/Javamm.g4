@@ -39,9 +39,10 @@ paramList
     ;
 
 paramDecl
-    : type name=ID
-    | type '...' name=ID
+    : type name=ID                           #NormalParamDecl
+    | type '...' name=ID                     #VarargsParamDecl
     ;
+
 
 returnDecl
     : 'return' expr ';'                         #ReturnStmt

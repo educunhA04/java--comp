@@ -108,7 +108,7 @@ public class JmmSymbolTableBuilder {
                     Type type = TypeUtils.convertType(param.getChild(0));
                     boolean isVarargs = param.toString().contains("...");
                     if (isVarargs && !type.isArray()) {
-                        type = new Type(type.getName(), true);
+                        type = new Type(type.getName() + "...", true);
                     }
                     String name = param.get("name");
                     paramList.add(new Symbol(type, name));

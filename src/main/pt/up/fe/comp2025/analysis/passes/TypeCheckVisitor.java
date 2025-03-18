@@ -11,6 +11,7 @@ import pt.up.fe.comp2025.ast.Kind;
 import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 public class TypeCheckVisitor extends AnalysisVisitor {
 
@@ -159,54 +160,88 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                     return new Type("invalid", false);
                 }
                 if (table.getMethods().contains(methodName)) {
+                    // Se o metodo for assumido, ignora os argumentos.
+                    if (table.getReturnType(methodName).getName().equals("undefined")) {
+                        return new Type("undefined", false);
+                    }
                     List<Symbol> params = table.getParameters(methodName);
                     List<JmmNode> arguments = expr.getChildren("Argument");
-                    boolean hasVarargs = !params.isEmpty() && params.get(params.size()-1).getType().isArray();
-                    int fixedCount = hasVarargs ? params.size() - 1 : params.size();
-                    if ((!hasVarargs && arguments.size() != params.size()) ||
-                            (hasVarargs && arguments.size() < fixedCount)) {
+                    // Alteração: detectar se o metodo é varargs usando a tabela de símbolos
+                    List<String> getVarargsMethods = table.getMethods().stream()
+                                .filter(method -> table.getParameters(method).stream()
+                                        .anyMatch(param -> param.getType().getName().endsWith("...")))
+                                .collect(Collectors.toList());
+
+                    boolean isVarargsMethod = getVarargsMethods.contains(methodName);
+                        // continue with varargs logic...
+                    int fixedCount = isVarargsMethod ? params.size() - 1 : params.size();
+                    // Checa o número mínimo de argumentos (fixos).
+                    if (arguments.size() < fixedCount) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                 "Method call argument count mismatch in call to '" + methodName + "'.", null));
                         return new Type("invalid", false);
                     }
-                    // Check fixed argument types:
+                    // Para métodos não varargs, o número deve ser exato.
+                    if (!isVarargsMethod && arguments.size() != params.size()) {
+                        addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
+                                "Method call argument count mismatch in call to '" + methodName + "'.", null));
+                        return new Type("invalid", false);
+                    }
+                    // Verifica os parâmetros fixos.
                     for (int i = 0; i < fixedCount; i++) {
+                        Type expectedType = params.get(i).getType();
                         Type argType = getExprType(arguments.get(i));
-                        if (!isAssignable(params.get(i).getType(), argType)) {
+                        if (!isAssignable(expectedType, argType)) {
                             addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
                                     "Method call argument type mismatch in call to '" + methodName + "'.", null));
                             return new Type("invalid", false);
                         }
                     }
-                    // Check varargs arguments, if any:
-                    if (hasVarargs) {
-                        Type varargType = new Type(params.get(params.size()-1).getType().getName(), false);
-                        for (int i = fixedCount; i < arguments.size(); i++) {
-                            Type argType = getExprType(arguments.get(i));
-                            if (!isAssignable(varargType, argType)) {
-                                addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                        "Method call vararg type mismatch in call to '" + methodName + "'.", null));
-                                return new Type("invalid", false);
+                    // Se for metodo varargs, trata os argumentos varargs.
+                    if (isVarargsMethod) {
+                        Type declaredVarargType = params.get(params.size()-1).getType(); // tipo do parâmetro varargs (array)
+                        // Caso 1: Nenhum argumento para varargs (somente os fixos) – válido.
+                        if (arguments.size() == fixedCount) {
+                            // ok, o array varargs será vazio.
+                        }
+                        // Caso 2: Exatamente um argumento extra.
+                        else if (arguments.size() == fixedCount + 1) {
+                            Type argType = getExprType(arguments.get(fixedCount));
+                            // Opção A: Se o argumento for um array compatível com o parâmetro varargs.
+                            if (argType.isArray() && argType.equals(declaredVarargType)) {
+                                // ok
+                            } else {
+                                // Opção B: Verifica se o argumento único é compatível com o tipo elemento do varargs.
+                                Type expectedElementType = new Type(declaredVarargType.getName().replace("...", ""), false);
+                                if (!isAssignable(expectedElementType, argType)) {
+                                    addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
+                                            "Method call vararg type mismatch in call to '" + methodName + "'.", null));
+                                    return new Type("invalid", false);
+                                }
+                            }
+                        }
+                        // Caso 3: Mais de um argumento extra.
+                        else {
+                            Type expectedElementType = new Type(declaredVarargType.getName().replace("...", ""), false);
+                            for (int i = fixedCount; i < arguments.size(); i++) {
+                                Type argType = getExprType(arguments.get(i));
+                                if (!isAssignable(expectedElementType, argType)) {
+                                    addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
+                                            "Method call vararg type mismatch in call to '" + methodName + "'.", null));
+                                    return new Type("invalid", false);
+                                }
                             }
                         }
                     }
                     return table.getReturnType(methodName);
                 } else {
-                    // For local method calls:
-                    if (isLocal) {
-                        // If the current class has a superclass, assume the method is inherited.
-                        if (table.getSuper() != null) {
-                            return new Type("undefined", false);
-                        } else {
-                            addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                    "Method '" + methodName + "' is not declared.", null));
-                            return new Type("invalid", false);
-                        }
+                    if (isLocal && table.getSuper() != null) {
+                        return new Type("undefined", false);
                     }
-                    // For external calls, assume the method is inherited/imported.
                     return new Type("undefined", false);
                 }
             }
+
 
 
             case "NewClassExpr":
