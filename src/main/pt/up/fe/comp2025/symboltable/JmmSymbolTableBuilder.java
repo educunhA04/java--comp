@@ -92,18 +92,6 @@ public class JmmSymbolTableBuilder {
         return returnTypes;
     }
 
-    private String buildImportName(JmmNode importNode) {
-        List<String> parts = new ArrayList<>();
-        for (JmmNode child : importNode.getChildren()) {
-            String part = child.get("value"); // adjust if your tokens use a different attribute
-            if (part != null && !part.isEmpty()) {
-                parts.add(part);
-            }
-        }
-        return String.join(".", parts);
-    }
-
-    // Builds parameters for each method.
     private Map<String, List<Symbol>> buildParams(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
 
@@ -129,10 +117,10 @@ public class JmmSymbolTableBuilder {
 
             map.put(methodName, paramList);
         }
+
         return map;
     }
 
-    // Builds local variables for each method.
     private Map<String, List<Symbol>> buildLocals(JmmNode classDecl) {
         Map<String, List<Symbol>> map = new HashMap<>();
         for (JmmNode method : classDecl.getChildren()) {

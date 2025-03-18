@@ -7,14 +7,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+/**
+ * Enum that mirrors the nodes that are supported by the AST.
+ *
+ * This enum allows to handle nodes in a safer and more flexible way that using strings with the names of the nodes.
+ */
 public enum Kind {
     // Already in Kind
     NORMAL_METHOD_DECL,
     MAIN_METHOD_DECL,
     PROGRAM,
-    IMPORT_DECL,
     CLASS_DECL,
-    EXTENDS,       // New: represents the extends clause (if produced as a node)
     VAR_DECL,
     TYPE,
     METHOD_DECL,
@@ -62,7 +65,6 @@ public enum Kind {
     }
 
     private Kind() {
-        // Convert enum constant name to camelCase, e.g. VAR_DECL -> "varDecl"
         this.name = SpecsStrings.toCamelCase(name(), "_", true);
     }
 
