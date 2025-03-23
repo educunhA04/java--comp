@@ -2,11 +2,8 @@ package pt.up.fe.comp2025.symboltable;
 
 import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import pt.up.fe.comp.jmm.analysis.table.Type;
-import pt.up.fe.comp2025.ast.TypeUtils;
-import pt.up.fe.specs.util.exceptions.NotImplementedException;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class JmmSymbolTable extends AJmmSymbolTable {
 
@@ -18,6 +15,7 @@ public class JmmSymbolTable extends AJmmSymbolTable {
     private final Map<String, Type> returnTypes;
     private final Map<String, List<Symbol>> params;
     private final Map<String, List<Symbol>> locals;
+    private final Map<String, List<Boolean>> paramVarargs;
 
     public JmmSymbolTable(List<String> imports,
                           String className,
@@ -25,7 +23,7 @@ public class JmmSymbolTable extends AJmmSymbolTable {
                           List<Symbol> fields,
                           List<String> methods,
                           Map<String, Type> returnTypes,
-                          Map<String, List<Symbol>> params,
+                          Map<String, List<Symbol>> params,Map<String, List<Boolean>> paramVarargs,
                           Map<String, List<Symbol>> locals) {
 
         this.imports = imports;
@@ -36,8 +34,12 @@ public class JmmSymbolTable extends AJmmSymbolTable {
         this.returnTypes = returnTypes;
         this.params = params;
         this.locals = locals;
+        this.paramVarargs = paramVarargs;
     }
-
+    @Override
+    public List<Boolean> getParamVarargs(String methodSignature) {
+        return paramVarargs.getOrDefault(methodSignature, Collections.emptyList());
+    }
     @Override
     public List<String> getImports() {
         return imports;

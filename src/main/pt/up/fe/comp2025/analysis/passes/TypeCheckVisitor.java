@@ -8,6 +8,7 @@ import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
 import pt.up.fe.comp2025.analysis.AnalysisVisitor;
 import pt.up.fe.comp2025.ast.Kind;
+import pt.up.fe.comp2025.symboltable.JmmSymbolTable;
 import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.List;
@@ -165,14 +166,16 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                         return new Type("undefined", false);
                     }
                     List<Symbol> params = table.getParameters(methodName);
-                    List<JmmNode> arguments = expr.getChildren("Argument");
+                    List<JmmNode> arguments = expr.getChildren().stream()
+                            .filter(child -> child.getKind().equals("ArgList"))
+                            .findFirst()
+                            .map(JmmNode::getChildren)
+                            .orElse(List.of());
                     // Alteração: detectar se o metodo é varargs usando a tabela de símbolos
-                    List<String> getVarargsMethods = table.getMethods().stream()
-                                .filter(method -> table.getParameters(method).stream()
-                                        .anyMatch(param -> param.getType().getName().endsWith("...")))
-                                .collect(Collectors.toList());
+                    JmmSymbolTable jmmTable = (JmmSymbolTable) table; // Cast to access JmmSymbolTable methods
+                    List<Boolean> paramVarargs = jmmTable.getParamVarargs(methodName);
+                    boolean isVarargsMethod = !paramVarargs.isEmpty() && paramVarargs.get(paramVarargs.size() - 1);
 
-                    boolean isVarargsMethod = getVarargsMethods.contains(methodName);
                         // continue with varargs logic...
                     int fixedCount = isVarargsMethod ? params.size() - 1 : params.size();
                     // Checa o número mínimo de argumentos (fixos).

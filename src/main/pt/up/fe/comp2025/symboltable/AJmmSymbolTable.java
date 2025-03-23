@@ -5,6 +5,7 @@ import pt.up.fe.specs.util.SpecsCheck;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public abstract class AJmmSymbolTable implements SymbolTable {
@@ -33,4 +34,6 @@ public abstract class AJmmSymbolTable implements SymbolTable {
     public Object putObject(String attribute, Object value) {
         return attrs.put(attribute, value);
     }
+
+    public abstract List<Boolean> getParamVarargs(String methodSignature);
 }

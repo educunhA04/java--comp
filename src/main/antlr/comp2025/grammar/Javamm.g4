@@ -40,7 +40,7 @@ paramList
 
 paramDecl
     : type name=ID                           #NormalParamDecl
-    | type '...' name=ID                     #VarargsParamDecl
+    | 'int' '...' name=ID                   #VarargsParamDecl
     ;
 
 

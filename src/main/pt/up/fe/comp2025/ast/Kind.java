@@ -56,7 +56,8 @@ public enum Kind {
     LENGTH_EXPR,
     ARRAY_ACCESS_EXPR,
     LOCAL_METHOD_CALL_EXPR,
-    NEW_OBJECT_ARRAY_EXPR;
+    NEW_OBJECT_ARRAY_EXPR,
+    VARARGS_PARAM_DECL;
 
     private final String name;
 

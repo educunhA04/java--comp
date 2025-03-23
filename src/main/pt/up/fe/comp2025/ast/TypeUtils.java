@@ -11,9 +11,6 @@ import pt.up.fe.comp2025.symboltable.JmmSymbolTable;
  */
 public class TypeUtils {
     private String currentMethod;
-
-
-
     private final JmmSymbolTable table;
 
     public TypeUtils(SymbolTable table) {
@@ -24,20 +21,22 @@ public class TypeUtils {
         return new Type("int", false);
     }
 
+    public static boolean isPrimitive(Type type) {
+        if (type.isArray()) return false;
+        String name = type.getName();
+        return name.equals("int") || name.equals("boolean") || name.equals("void");
+    }
+
     public static Type convertType(JmmNode node) {
         switch (node.getKind()) {
-            case "IntType":
-                return new Type("int", false);
-            case "BooleanType":
-                return new Type("boolean", false);
-            case "IntArrayType":
-                return new Type("int", true);
-            case "ClassType":
-                return new Type(node.get("name"), false);
-            default:
-                throw new RuntimeException("Unknown type kind: " + node.getKind());
+            case "IntType": return new Type("int", false);
+            case "BooleanType": return new Type("boolean", false);
+            case "IntArrayType": return new Type("int", true);
+            case "ClassType": return new Type(node.get("name"), false);
+            default: throw new RuntimeException("Unknown type kind: " + node.getKind());
         }
     }
+
 
 
     /**

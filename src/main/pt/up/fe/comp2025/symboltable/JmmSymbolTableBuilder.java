@@ -39,9 +39,36 @@ public class JmmSymbolTableBuilder {
         List<String> methods = buildMethods(classDecl);
         Map<String, Type> returnTypes = buildReturnTypes(classDecl);
         Map<String, List<Symbol>> params = buildParams(classDecl);
+        Map<String, List<Boolean>> paramVarargs = buildParamVarargs(classDecl);
         Map<String, List<Symbol>> locals = buildLocals(classDecl);
 
-        return new JmmSymbolTable(imports, className, superClass, fields, methods, returnTypes, params, locals);
+        return new JmmSymbolTable(imports, className, superClass, fields, methods,
+                returnTypes, params, paramVarargs, locals);
+    }
+
+    private Map<String, List<Boolean>> buildParamVarargs(JmmNode classDecl) {
+        Map<String, List<Boolean>> paramVarargsMap = new HashMap<>();
+
+        for (JmmNode method : classDecl.getChildren()) {
+            // Only process normal methods (main can't have varargs)
+            if (!method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) continue;
+
+            String methodName = method.get("name");
+            List<Boolean> varargsFlags = new ArrayList<>();
+
+            // Process parameters
+            method.getChildren().stream()
+                    .filter(n -> n.getKind().equals("ParamList"))
+                    .flatMap(paramList -> paramList.getChildren().stream())
+                    .forEach(param -> {
+                        boolean isVarargs = param.getKind().equals(Kind.VARARGS_PARAM_DECL.getNodeName());
+                        varargsFlags.add(isVarargs);
+                    });
+
+            paramVarargsMap.put(methodName, varargsFlags);
+        }
+
+        return paramVarargsMap;
     }
 
     private List<String> buildImports(JmmNode root) {
@@ -96,26 +123,36 @@ public class JmmSymbolTableBuilder {
         Map<String, List<Symbol>> map = new HashMap<>();
 
         for (JmmNode method : classDecl.getChildren()) {
-            if (!method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName()) &&
-                    !method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName()))
-                continue;
+            String methodName;
+            List<Symbol> params = new ArrayList<>();
 
-            String methodName = method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName()) ? "main" : method.get("name");
-            List<Symbol> paramList = new ArrayList<>();
+            if (method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
+                // Handle main method parameters: String[] args
+                methodName = "main";
+                String argName = method.get("mainArg2");
+                params.add(new Symbol(new Type("String", true), argName));
+            } else if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) {
+                // Handle normal method parameters
+                methodName = method.get("name");
+                JmmNode paramList = method.getChildren().stream()
+                        .filter(n -> n.getKind().equals("ParamList"))
+                        .findFirst()
+                        .orElse(null);
 
-            for (JmmNode paramListNode : method.getChildren("ParamList")) {
-                for (JmmNode param : paramListNode.getChildren("ParamDecl")) {
-                    Type type = TypeUtils.convertType(param.getChild(0));
-                    boolean isVarargs = param.toString().contains("...");
-                    if (isVarargs && !type.isArray()) {
-                        type = new Type(type.getName() + "...", true);
+                if (paramList != null) {
+                    for (JmmNode param : paramList.getChildren()) {
+                        boolean isVarargs = param.getKind().equals(Kind.VARARGS_PARAM_DECL.getNodeName());
+                        Type type = isVarargs
+                                ? new Type("int", true)
+                                : TypeUtils.convertType(param.getChild(0));
+                        params.add(new Symbol(type, param.get("name")));
                     }
-                    String name = param.get("name");
-                    paramList.add(new Symbol(type, name));
                 }
+            } else {
+                continue;
             }
 
-            map.put(methodName, paramList);
+            map.put(methodName, params);
         }
 
         return map;
@@ -126,7 +163,9 @@ public class JmmSymbolTableBuilder {
         for (JmmNode method : classDecl.getChildren()) {
             if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName()) ||
                     method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
-                String methodName = method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName()) ? "main" : method.get("name");
+                String methodName = method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())
+                        ? "main"
+                        : method.get("name");
                 List<Symbol> localList = new ArrayList<>();
                 for (JmmNode varDecl : method.getChildren(Kind.VAR_DECL.getNodeName())) {
                     Type type = TypeUtils.convertType(varDecl.getChild(0));
