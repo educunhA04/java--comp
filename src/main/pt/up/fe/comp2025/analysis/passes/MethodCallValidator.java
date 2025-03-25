@@ -20,37 +20,40 @@ public class MethodCallValidator extends AnalysisVisitor {
     }
 
 
-        private Void visitMethodCall(JmmNode callNode, SymbolTable symbolTable) {
-            String methodName = extractMethodName(callNode);
-            JmmSymbolTable jmmSymbolTable = (JmmSymbolTable) symbolTable;
+    private Void visitMethodCall(JmmNode callNode, SymbolTable symbolTable) {
+        String methodName = extractMethodName(callNode);
+        JmmSymbolTable jmmSymbolTable = (JmmSymbolTable) symbolTable;
 
-            List<Symbol> parameters = jmmSymbolTable.getParameters(methodName);
-            List<Boolean> paramVarargs = jmmSymbolTable.getParamVarargs(methodName);
-            boolean hasVarargs = !paramVarargs.isEmpty() && paramVarargs.get(paramVarargs.size() - 1);
-            int fixedParams = hasVarargs ? parameters.size() - 1 : parameters.size();
+        // If the method is not declared in the current class, skip argument validation.
+        if (!jmmSymbolTable.getMethods().contains(methodName)) {
+            return null;
+        }
 
-            int argCount = getArgumentCount(callNode);
+        List<Symbol> parameters = jmmSymbolTable.getParameters(methodName);
+        List<Boolean> paramVarargs = jmmSymbolTable.getParamVarargs(methodName);
+        boolean hasVarargs = !paramVarargs.isEmpty() && paramVarargs.get(paramVarargs.size() - 1);
+        int fixedParams = hasVarargs ? parameters.size() - 1 : parameters.size();
+        int argCount = getArgumentCount(callNode);
 
-            if (hasVarargs) {
-                if (argCount < fixedParams) {
-                    addReport(Report.newError(Stage.SEMANTIC,
-                            callNode.getLine(),
-                            callNode.getColumn(),
-                            "Method '" + methodName + "' requires at least " + fixedParams + " arguments.",
-                            null));
-                }
-            } else if (argCount != parameters.size()) {
+        if (hasVarargs) {
+            if (argCount < fixedParams) {
                 addReport(Report.newError(Stage.SEMANTIC,
                         callNode.getLine(),
                         callNode.getColumn(),
-                        "Method '" + methodName + "' expects " + parameters.size() + " arguments but got " + argCount + ".",
+                        "Method '" + methodName + "' requires at least " + fixedParams + " arguments.",
                         null));
             }
-
-            // Additional type checks for varargs arguments can be added here
-
-            return null;
+        } else if (argCount != parameters.size()) {
+            addReport(Report.newError(Stage.SEMANTIC,
+                    callNode.getLine(),
+                    callNode.getColumn(),
+                    "Method '" + methodName + "' expects " + parameters.size() + " arguments but got " + argCount + ".",
+                    null));
         }
+
+        return null;
+    }
+
 
     private String extractMethodName(JmmNode callNode) {
         if (callNode.getKind().equals(Kind.LOCAL_METHOD_CALL_EXPR.getNodeName())) {

@@ -23,24 +23,26 @@ public class ArgumentValidator extends AnalysisVisitor {
         String methodName = getMethodName(callNode);
         JmmSymbolTable jmmTable = (JmmSymbolTable) table;
 
+        // Skip validation if the method is external (not declared in this file)
+        if (!jmmTable.getMethods().contains(methodName)) {
+            return null;
+        }
+
         List<Symbol> parameters = jmmTable.getParameters(methodName);
         List<Boolean> varargsFlags = jmmTable.getParamVarargs(methodName);
         boolean hasVarargs = !varargsFlags.isEmpty() && varargsFlags.get(varargsFlags.size()-1);
-
         int argCount = callNode.getChildren().stream()
                 .filter(c -> c.getKind().equals("ArgList"))
                 .findFirst()
                 .map(argList -> argList.getChildren().size())
                 .orElse(0);
 
-        // Varargs validation
         if (hasVarargs) {
             int fixedParams = parameters.size() - 1;
             if (argCount < fixedParams) {
                 addError(callNode, methodName, fixedParams, argCount);
             }
         }
-        // Normal parameter validation
         else if (argCount != parameters.size()) {
             addError(callNode, methodName, parameters.size(), argCount);
         }

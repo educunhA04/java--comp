@@ -23,6 +23,12 @@ public class ArgumentCheckPass extends AnalysisVisitor {
         String methodName = extractMethodName(callNode);
         JmmSymbolTable jmmTable = (JmmSymbolTable) symbolTable;
 
+        // If the method is not declared in the current class, skip the argument check.
+        if (!jmmTable.getMethods().contains(methodName)) {
+            // Optionally, you could report a separate error for "method not found".
+            return null;
+        }
+
         List<Symbol> parameters = jmmTable.getParameters(methodName);
         List<Boolean> paramVarargs = jmmTable.getParamVarargs(methodName);
         int argCount = getArgumentCount(callNode);
@@ -49,6 +55,7 @@ public class ArgumentCheckPass extends AnalysisVisitor {
         return null;
     }
 
+
     private String extractMethodName(JmmNode callNode) {
         return callNode.getKind().equals(Kind.LOCAL_METHOD_CALL_EXPR.getNodeName())
                 ? callNode.get("name")
@@ -56,10 +63,16 @@ public class ArgumentCheckPass extends AnalysisVisitor {
     }
 
     private int getArgumentCount(JmmNode callNode) {
-        return callNode.getChildren().stream()
+        // Find the ArgList child node, if present.
+        JmmNode argList = callNode.getChildren().stream()
                 .filter(child -> child.getKind().equals("ArgList"))
                 .findFirst()
-                .map(argList -> argList.getChildren().size())
-                .orElse(0);
+                .orElse(null);
+        // If the ArgList node is missing or has no children, return 0.
+        if (argList == null || argList.getChildren().isEmpty()) {
+            return 0;
+        }
+        return argList.getChildren().size();
     }
+
 }

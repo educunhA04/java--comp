@@ -65,8 +65,9 @@ stmt
     ;
 
 argList
-    : expr (',' expr)*
+    : (expr (',' expr)*)?
     ;
+
 
 expr
     : expr op=('*' | '/') expr                  #BinaryExpr
