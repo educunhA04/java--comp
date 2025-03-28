@@ -14,8 +14,6 @@ public class ImportPass extends AnalysisVisitor {
 
     @Override
     public void buildVisitor() {
-        // Use the string directly if tests are matching on "importDecl",
-        // or use Kind.IMPORT_DECL if your AST nodes were updated accordingly.
         addVisit("importDecl", this::visitImportDecl);
     }
 
