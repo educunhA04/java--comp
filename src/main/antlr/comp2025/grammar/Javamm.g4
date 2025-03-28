@@ -25,14 +25,13 @@ classDecl
     ;
 
 varDecl
-    : type name=ID ';'
+    : type name=ID ';'  // Keep original variable declaration format
     ;
 
 methodDecl
     : 'public'? type name=ID '(' paramList? ')' '{' (varDecl | stmt)* returnDecl '}' #NormalMethodDecl
     | 'public'? 'static' 'void' name='main' '(' mainArg1=ID '[' ']' mainArg2=ID ')' '{' (varDecl | stmt)* '}' #MainMethodDecl
     ;
-
 
 paramList
     : paramDecl (',' paramDecl)*
@@ -43,51 +42,50 @@ paramDecl
     | 'int' '...' name=ID                   #VarargsParamDecl
     ;
 
-
 returnDecl
-    : 'return' expr ';'                         #ReturnStmt
+    : 'return' expr ';'                     #ReturnStmt
     ;
 
 type
-    : 'int' '[' ']'                             #IntArrayType
-    | 'int'                                     #IntType
-    | 'boolean'                                 #BooleanType
-    | name=ID                                   #ClassType
+    : 'int' '[' ']'                         #IntArrayType
+    | 'int'                                 #IntType
+    | 'boolean'                             #BooleanType
+    | name=ID                               #ClassType
     ;
 
 stmt
-    : '{' stmt* '}'                             #BlockStmt
-    | 'if' '(' expr ')' stmt ('else' stmt)?     #IfStmt
-    | 'while' '(' expr ')' stmt                 #WhileStmt
-    | expr ';'                                  #ExprStmt
-    | name=ID '=' expr ';'                      #AssignStmt
-    | name=ID '[' expr ']' '=' expr ';'         #ArrayAssignStmt
+    : '{' stmt* '}'                         #BlockStmt
+    | 'if' '(' expr ')' stmt ('else' stmt)? #IfStmt
+    | 'while' '(' expr ')' stmt             #WhileStmt
+    | expr ';'                              #ExprStmt
+    | name=ID '=' expr ';'                  #AssignStmt
+    | name=ID '[' expr ']' '=' expr ';'     #ArrayAssignStmt
     ;
 
 argList
     : (expr (',' expr)*)?
     ;
 
-
 expr
-    : expr op=('*' | '/') expr                  #BinaryExpr
-    | expr op=('+' | '-') expr                  #BinaryExpr
-    | expr op=('<' | '&&') expr                 #BinaryExpr
-    | '!' expr                                  #UnaryExpr
-    | '(' expr ')'                              #ParenExpr
-    | 'new' name=ID '(' ')'                     #NewClassExpr
-    | 'new' 'int' '[' expr ']'                  #NewArrayExpr
-    | '[' (expr (',' expr)*)? ']'               #ArrayInitExpr
-    | 'this'                                    #ThisExpr
-    | 'true'                                    #TrueExpr
-    | 'false'                                   #FalseExpr
-    | value=INTEGER                             #IntegerLiteral
-    | name=ID                                   #IdentifierExpr
-    | expr '.' methodName=ID '(' argList? ')'   #MethodCallExpr
-    | expr '.' 'length'                         #LengthExpr
-    | expr '[' expr ']'                         #ArrayAccessExpr
-    | name=ID '(' argList? ')'                  #LocalMethodCallExpr
-    | 'new' name=ID '[' expr ']'                #NewObjectArrayExpr
+    : expr '&&' expr                        #LogicalAndExpr
+    | expr ('<' | '>') expr                 #RelationalExpr
+    | expr op=('*' | '/') expr              #MultiplicativeExpr
+    | expr op=('+' | '-') expr              #AdditiveExpr
+    | '!' expr                              #UnaryExpr
+    | '(' expr ')'                          #ParenExpr
+    | 'new' name=ID '(' ')'                 #NewClassExpr
+    | 'new' 'int' '[' expr ']'              #NewArrayExpr
+    | '[' (expr (',' expr)*)? ']'           #ArrayInitExpr
+    | 'this'                                #ThisExpr
+    | 'true'                                #TrueExpr
+    | 'false'                               #FalseExpr
+    | value=INTEGER                         #IntegerLiteral
+    | name=ID                               #IdentifierExpr
+    | expr '.' methodName=ID '(' argList? ')' #MethodCallExpr
+    | expr '.' 'length'                     #LengthExpr
+    | expr '[' expr ']'                     #ArrayAccessExpr
+    | name=ID '(' argList? ')'              #LocalMethodCallExpr
+    | 'new' name=ID '[' expr ']'            #NewObjectArrayExpr
     ;
 
 INTEGER : [0-9]+ ;
