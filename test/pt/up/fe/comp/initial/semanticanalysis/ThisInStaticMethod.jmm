@@ -1,0 +1,5 @@
+class Main {
+    static void staticMethod() {
+        this.x = 5; // Error: "this" in static method
+    }
+}

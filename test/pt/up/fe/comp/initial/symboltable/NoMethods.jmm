@@ -1,0 +1,4 @@
+class Test {
+    int field1;
+    boolean field2;
+}

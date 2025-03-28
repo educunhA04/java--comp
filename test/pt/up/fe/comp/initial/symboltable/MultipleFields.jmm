@@ -1,0 +1,5 @@
+class Test {
+    int a;
+    boolean b;
+    int[] c;
+}

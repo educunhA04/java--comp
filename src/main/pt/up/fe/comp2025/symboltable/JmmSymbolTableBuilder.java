@@ -50,13 +50,11 @@ public class JmmSymbolTableBuilder {
         Map<String, List<Boolean>> paramVarargsMap = new HashMap<>();
 
         for (JmmNode method : classDecl.getChildren()) {
-            // Only process normal methods (main can't have varargs)
             if (!method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) continue;
 
             String methodName = method.get("name");
             List<Boolean> varargsFlags = new ArrayList<>();
 
-            // Process parameters
             method.getChildren().stream()
                     .filter(n -> n.getKind().equals("ParamList"))
                     .flatMap(paramList -> paramList.getChildren().stream())
@@ -110,7 +108,8 @@ public class JmmSymbolTableBuilder {
         for (JmmNode method : classDecl.getChildren()) {
             if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) {
                 String name = method.get("name");
-                Type returnType = TypeUtils.convertType(method.getChild(0));
+                JmmNode returnTypeNode = method.getChildren().get(0); // returnType is first child
+                Type returnType = TypeUtils.convertType(returnTypeNode);
                 returnTypes.put(name, returnType);
             } else if (method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
                 returnTypes.put("main", new Type("void", false));
@@ -127,12 +126,10 @@ public class JmmSymbolTableBuilder {
             List<Symbol> params = new ArrayList<>();
 
             if (method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
-                // Handle main method parameters: String[] args
                 methodName = "main";
-                String argName = method.get("mainArg2");
+                String argName = method.get("name");
                 params.add(new Symbol(new Type("String", true), argName));
             } else if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) {
-                // Handle normal method parameters
                 methodName = method.get("name");
                 JmmNode paramList = method.getChildren().stream()
                         .filter(n -> n.getKind().equals("ParamList"))

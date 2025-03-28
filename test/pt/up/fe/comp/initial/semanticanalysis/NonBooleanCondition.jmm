@@ -1,0 +1,7 @@
+class Main {
+    public static void main(String[] args) {
+        if (5) { // Error: 5 is not boolean
+            System.out.println(1);
+        }
+    }
+}

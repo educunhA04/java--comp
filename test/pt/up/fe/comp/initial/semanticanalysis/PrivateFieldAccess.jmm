@@ -1,0 +1,8 @@
+class Main {
+    private int secret;
+
+    public static void main(String[] args) {
+        Main obj = new Main();
+        obj.secret = 42; // Error: accessing private field
+    }
+}
