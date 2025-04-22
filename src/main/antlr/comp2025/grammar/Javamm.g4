@@ -30,7 +30,7 @@ varDecl
 
 methodDecl
     : 'public'? type name=ID '(' paramList? ')' '{' (varDecl | stmt)* returnDecl '}' #NormalMethodDecl
-    | 'public'? 'static' 'void' name='main' '(' mainArg1=ID '[' ']' mainArg2=ID ')' '{' (varDecl | stmt)* '}' #MainMethodDecl
+    | 'public'? 'static' 'void' name=ID '(' mainArg1=ID '[' ']' mainArg2=ID ')' '{' (varDecl | stmt)* '}' #MainMethodDecl
     ;
 
 paramList
@@ -82,7 +82,7 @@ expr
     | value=INTEGER                         #IntegerLiteral
     | name=ID                               #IdentifierExpr
     | expr '.' methodName=ID '(' argList? ')' #MethodCallExpr
-    | expr '.' 'length'                     #LengthExpr
+    | expr '.' name=ID                     #LengthExpr
     | expr '[' expr ']'                     #ArrayAccessExpr
     | name=ID '(' argList? ')'              #LocalMethodCallExpr
     | 'new' name=ID '[' expr ']'            #NewObjectArrayExpr
