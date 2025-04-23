@@ -25,12 +25,17 @@ classDecl
     ;
 
 varDecl
-    : type name=ID ';'  // Keep original variable declaration format
+    : type name=ID ';'
     ;
 
 methodDecl
-    : 'public'? type name=ID '(' paramList? ')' '{' (varDecl | stmt)* returnDecl '}' #NormalMethodDecl
+    : 'public'? methodType name=ID '(' paramList? ')' '{' (varDecl | stmt)* returnStmt? '}' #NormalMethodDecl
     | 'public'? 'static' 'void' name=ID '(' mainArg1=ID '[' ']' mainArg2=ID ')' '{' (varDecl | stmt)* '}' #MainMethodDecl
+    ;
+
+methodType
+    : type                                  #NormalType
+    | 'void'                                #VoidType
     ;
 
 paramList
@@ -38,12 +43,13 @@ paramList
     ;
 
 paramDecl
-    : type name=ID                           #NormalParamDecl
+    : type name=ID                          #NormalParamDecl
     | 'int' '...' name=ID                   #VarargsParamDecl
     ;
 
-returnDecl
-    : 'return' expr ';'                     #ReturnStmt
+returnStmt
+    : 'return' expr ';'                     #ReturnExprStmt
+    | 'return' ';'                          #ReturnVoidStmt
     ;
 
 type
@@ -51,6 +57,7 @@ type
     | 'int'                                 #IntType
     | 'boolean'                             #BooleanType
     | name=ID                               #ClassType
+    | name=ID '[' ']'                       #ObjectArrayType
     ;
 
 stmt
@@ -60,6 +67,8 @@ stmt
     | expr ';'                              #ExprStmt
     | name=ID '=' expr ';'                  #AssignStmt
     | name=ID '[' expr ']' '=' expr ';'     #ArrayAssignStmt
+    | 'return' expr ';'                     #StmtReturnExpr
+    | 'return' ';'                          #StmtReturnVoid
     ;
 
 argList
@@ -75,6 +84,7 @@ expr
     | '(' expr ')'                          #ParenExpr
     | 'new' name=ID '(' ')'                 #NewClassExpr
     | 'new' 'int' '[' expr ']'              #NewArrayExpr
+    | 'new' name=ID '[' expr ']'            #NewObjectArrayExpr
     | '[' (expr (',' expr)*)? ']'           #ArrayInitExpr
     | 'this'                                #ThisExpr
     | 'true'                                #TrueExpr
@@ -82,10 +92,10 @@ expr
     | value=INTEGER                         #IntegerLiteral
     | name=ID                               #IdentifierExpr
     | expr '.' methodName=ID '(' argList? ')' #MethodCallExpr
-    | expr '.' name=ID                     #LengthExpr
+    | expr '.' name=ID                      #FieldAccessExpr
     | expr '[' expr ']'                     #ArrayAccessExpr
     | name=ID '(' argList? ')'              #LocalMethodCallExpr
-    | 'new' name=ID '[' expr ']'            #NewObjectArrayExpr
+    | expr '.' 'length'                     #LengthExpr
     ;
 
 INTEGER : [0-9]+ ;
