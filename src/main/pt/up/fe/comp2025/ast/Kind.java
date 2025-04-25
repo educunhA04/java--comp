@@ -57,7 +57,11 @@ public enum Kind {
     ARRAY_ACCESS_EXPR,
     LOCAL_METHOD_CALL_EXPR,
     NEW_OBJECT_ARRAY_EXPR,
-    VARARGS_PARAM_DECL;
+    VARARGS_PARAM_DECL,
+
+    // Added based on user request
+    VOID_TYPE;
+
 
     private final String name;
 

@@ -143,61 +143,69 @@ public class JmmSymbolTableBuilder {
 
     private List<String> buildMethods(JmmNode classDecl) {
         List<String> methods = new ArrayList<>();
+
         for (JmmNode method : classDecl.getChildren()) {
             String methodName;
             List<Type> paramTypes = new ArrayList<>();
 
+            // NORMAL methods
             if (method.getKind().equals(Kind.NORMAL_METHOD_DECL.getNodeName())) {
                 methodName = method.get("name");
 
-                // Extract parameter types
+                // <-- use the Kind.PARAM_LIST constant here!
                 JmmNode paramList = method.getChildren().stream()
-                        .filter(n -> n.getKind().equals("ParamList"))
+                        .filter(n -> n.getKind().equals(Kind.PARAM_LIST.getNodeName()))
                         .findFirst()
                         .orElse(null);
 
                 if (paramList != null) {
                     for (JmmNode param : paramList.getChildren()) {
                         boolean isVarargs = param.getKind().equals(Kind.VARARGS_PARAM_DECL.getNodeName());
-                        Type type = isVarargs
-                                ? new Type("int", true)
+                        Type t = isVarargs
+                                // varargs: treat as array of the base type
+                                ? new Type(TypeUtils.convertType(param.getChild(0)).getName(), true)
                                 : TypeUtils.convertType(param.getChild(0));
-                        paramTypes.add(type);
+                        paramTypes.add(t);
                     }
                 }
+
+                // MAIN method
             } else if (method.getKind().equals(Kind.MAIN_METHOD_DECL.getNodeName())) {
                 methodName = "main";
-                paramTypes.add(new Type("String", true)); // String[] args
+                // String[] args
+                paramTypes.add(new Type("String", true));
+
             } else {
                 continue;
             }
 
-            // Store parameter types for this method
+            // keep track for later stages
             methodParameterTypes.put(methodName, paramTypes);
 
-            // Create unique signature for this method
+            // build signature and dedupe
             String signature = createMethodSignature(methodName, paramTypes);
+            Set<String> sigs = methodSignatures
+                    .computeIfAbsent(methodName, k -> new HashSet<>());
 
-            // Check if we already have a method with the exact same signature
-            if (!methodSignatures.containsKey(methodName)) {
-                methodSignatures.put(methodName, new HashSet<>());
-            }
-
-            Set<String> signatures = methodSignatures.get(methodName);
-            if (signatures.contains(signature)) {
-                int line = method.getOptional("line").map(Integer::parseInt).orElse(-1);
-                int column = method.getOptional("col").map(Integer::parseInt).orElse(-1);
+            if (sigs.contains(signature)) {
+                // already saw this exact signature → error
+                int line   = method.getOptional("line").map(Integer::parseInt).orElse(-1);
+                int column = method.getOptional("col" ).map(Integer::parseInt).orElse(-1);
                 reports.add(Report.newError(Stage.SEMANTIC, line, column,
                         "Duplicate method declaration with identical signature: " + signature, null));
             } else {
-                signatures.add(signature);
+                // first time we see this particular signature
+                sigs.add(signature);
+                // only add the method name once, no matter how many overloads:
                 if (!methods.contains(methodName)) {
                     methods.add(methodName);
                 }
-            }
+                }
         }
+
         return methods;
     }
+
 
     private Map<String, Type> buildReturnTypes(JmmNode classDecl) {
         Map<String, Type> returnTypes = new HashMap<>();
