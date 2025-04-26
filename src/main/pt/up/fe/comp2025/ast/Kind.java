@@ -14,8 +14,9 @@ import java.util.List;
  */
 public enum Kind {
     // Already in Kind
+    VARARGS_PARAM_DECL,
+    NORMAL_PARAM_DECL,
     NORMAL_METHOD_DECL,
-    MAIN_METHOD_DECL,
     PROGRAM,
     CLASS_DECL,
     VAR_DECL,

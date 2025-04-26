@@ -34,6 +34,10 @@ public class TypeUtils {
                 return new Type("int", true);
             case "ClassType":
                 return new Type(node.get("name"), false);
+            case "ObjectArrayType":
+                return new Type(node.get("name"), true);
+            case "VoidType":
+                return new Type("void", false);
             default:
                 throw new RuntimeException("Unknown type kind: " + node.getKind());
         }
