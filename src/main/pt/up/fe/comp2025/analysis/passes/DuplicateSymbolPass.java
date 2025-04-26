@@ -20,7 +20,6 @@ public class DuplicateSymbolPass extends AnalysisVisitor {
 
     @Override
     public void buildVisitor() {
-        // no node-specific visits; override analyze instead
     }
 
     @Override

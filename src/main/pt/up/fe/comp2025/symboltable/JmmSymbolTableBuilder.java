@@ -46,22 +46,23 @@ public class JmmSymbolTableBuilder {
 
     private List<String> buildImports(JmmNode root) {
         List<String> imports = new ArrayList<>();
-        // Para cada importDecl na raiz
+        // Cada importDecl tem um nó importPartList
         for (JmmNode importDecl : root.getChildren(Kind.IMPORT_DECL.getNodeName())) {
             List<String> importParts = new ArrayList<>();
-            // Buscamos o nó importPartList e dele extraímos cada importPart
-            var partLists = importDecl.getChildren(Kind.IMPORT_PART_LIST.getNodeName());
-            if (!partLists.isEmpty()) {
-                JmmNode importList = partLists.get(0);
-                for (JmmNode part : importList.getChildren(Kind.IMPORT_PART.getNodeName())) {
+            // Pega o nó importPartList
+            var lists = importDecl.getChildren(Kind.IMPORT_PART_LIST.getNodeName());
+            if (!lists.isEmpty()) {
+                JmmNode list = lists.get(0);
+                // Agora colhe cada importPart dentro de importPartList
+                for (JmmNode part : list.getChildren(Kind.IMPORT_PART.getNodeName())) {
                     importParts.add(part.get("name"));
                 }
             }
-            // Reconstrói o nome completo do import, ex: java.util.List
             imports.add(String.join(".", importParts));
         }
         return imports;
     }
+
 
 
     private List<Symbol> buildFields(JmmNode classDecl) {

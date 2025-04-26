@@ -1,0 +1,5 @@
+class StaticThisUsage {
+    static void main(String[] args) {
+        this.toString(); // uso de 'this' em static main – deve falhar
+    }
+}

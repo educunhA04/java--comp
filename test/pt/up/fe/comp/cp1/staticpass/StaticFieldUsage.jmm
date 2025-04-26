@@ -1,0 +1,6 @@
+class StaticFieldUsage {
+    int f;
+    static void main(String[] args) {
+        f = 1;         // uso de campo de instância em static main – deve falhar
+    }
+}
