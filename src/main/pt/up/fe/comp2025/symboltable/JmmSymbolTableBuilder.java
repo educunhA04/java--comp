@@ -83,17 +83,32 @@ public class JmmSymbolTableBuilder {
 
     private List<String> buildImports(JmmNode root) {
         List<String> imports = new ArrayList<>();
-        for (JmmNode importDecl : root.getChildren(Kind.IMPORT_DECL.getNodeName())) {
-            List<String> importParts = new ArrayList<>();
-            for (JmmNode part : importDecl.getChildren(Kind.IMPORT_PART.getNodeName())) {
-                importParts.add(part.get("name"));
-            }
-            String importName = String.join(".", importParts);
 
-            // Check for duplicate imports
+        // Para cada importDecl no nó raiz:
+        for (JmmNode importDecl : root.getChildren(Kind.IMPORT_DECL.getNodeName())) {
+            List<String> parts = new ArrayList<>();
+
+            // 1) Desce até IMPORT_PART_LIST -> IMPORT_PART
+            for (JmmNode partList : importDecl.getChildren(Kind.IMPORT_PART_LIST.getNodeName())) {
+                for (JmmNode part : partList.getChildren(Kind.IMPORT_PART.getNodeName())) {
+                    parts.add(part.get("name"));
+                }
+            }
+
+            // 2) Fallback: caso não exista lista, verifica diretamente IMPORT_PART
+            if (parts.isEmpty()) {
+                for (JmmNode part : importDecl.getChildren(Kind.IMPORT_PART.getNodeName())) {
+                    parts.add(part.get("name"));
+                }
+            }
+
+            // Monta o nome completo do import: e.g. ["java","util","List"] -> "java.util.List"
+            String importName = String.join(".", parts);
+
+            // Se já vimos este import, reporta erro; senão, adiciona à lista
             if (importNames.contains(importName)) {
-                int line = importDecl.getOptional("line").map(Integer::parseInt).orElse(-1);
-                int column = importDecl.getOptional("col").map(Integer::parseInt).orElse(-1);
+                int line   = importDecl.getOptional("line").map(Integer::parseInt).orElse(-1);
+                int column = importDecl.getOptional("col" ).map(Integer::parseInt).orElse(-1);
                 reports.add(Report.newError(Stage.SEMANTIC, line, column,
                         "Duplicate import: " + importName, null));
             } else {
