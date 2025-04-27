@@ -165,8 +165,14 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                         return new Type("undefined", false);
                     }
                     List<Symbol> params = table.getParameters(methodName);
-                    List<JmmNode> arguments = expr.getChildren("Argument");
-                    // Alteração: detectar se o metodo é varargs usando a tabela de símbolos
+                    List<JmmNode> arguments;
+                    var argListNodes = expr.getChildren("argList");
+                    if (argListNodes.isEmpty()) {
+                        arguments = List.of();
+                        } else {
+                        // o primeiro argList (regra da gramática) tem como filhos os expr dos argumentos
+                                arguments = argListNodes.get(0).getChildren();
+                        }
                     List<String> getVarargsMethods = table.getMethods().stream()
                                 .filter(method -> table.getParameters(method).stream()
                                         .anyMatch(param -> param.getType().getName().endsWith("...")))

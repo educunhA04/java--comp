@@ -10,7 +10,7 @@ import pt.up.fe.comp2025.ast.Kind;
 
 /**
  * Pass to forbid instance usage in static main.
- * Only flags references to class fields and 'this' inside main.
+ * Flags only class field assignments and 'this' in static main.
  */
 public class StaticUsagePass extends AnalysisVisitor {
 
@@ -19,23 +19,18 @@ public class StaticUsagePass extends AnalysisVisitor {
     @Override
     public void buildVisitor() {
         addVisit(Kind.NORMAL_METHOD_DECL.getNodeName(), this::visitMethodDecl);
-        addVisit(Kind.VAR_REF_EXPR.getNodeName(), this::visitVarRef);
+        addVisit(Kind.ASSIGN_STMT.getNodeName(), this::visitAssignStmt);
         addVisit(Kind.THIS_EXPR.getNodeName(), this::visitThis);
     }
 
     private Void visitMethodDecl(JmmNode node, SymbolTable table) {
-        inMain = node.get("name").equals("main");
+        inMain = "main".equals(node.get("name"));
         return null;
     }
 
-    private Void visitVarRef(JmmNode node, SymbolTable table) {
+    private Void visitAssignStmt(JmmNode node, SymbolTable table) {
         if (inMain) {
             String varName = node.get("name");
-            // only fields are forbidden in static main
-            boolean isLocal = table.getLocalVariables("main").stream()
-                    .anyMatch(v -> v.getName().equals(varName));
-            boolean isParam = table.getParameters("main").stream()
-                    .anyMatch(p -> p.getName().equals(varName));
             boolean isField = table.getFields().stream()
                     .anyMatch(f -> f.getName().equals(varName));
             if (isField) {
