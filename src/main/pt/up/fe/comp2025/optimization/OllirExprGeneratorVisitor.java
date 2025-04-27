@@ -20,10 +20,8 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
     private final String END_STMT = ";\n";
 
     private final SymbolTable table;
-
     private final TypeUtils types;
     private final OptUtils ollirTypes;
-
 
     public OllirExprGeneratorVisitor(SymbolTable table) {
         this.table = table;
@@ -38,12 +36,16 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
             case "*" -> "mul";
             case "/" -> "div";
             case "&&" -> "and";
+            case "||" -> "or";
             case "<" -> "lt";
+            case ">" -> "gt";
+            case "<=" -> "le";
+            case ">=" -> "ge";
+            case "==" -> "eq";
+            case "!=" -> "ne";
             default -> throw new RuntimeException("Unknown binary operator: " + op);
         };
     }
-
-
 
     @Override
     protected void buildVisitor() {
@@ -63,7 +65,6 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
         setDefaultVisit(this::defaultVisit);
     }
 
-
     private OllirExprResult visitInteger(JmmNode node, Void unused) {
         var intType = TypeUtils.newIntType();
         String ollirIntType = ollirTypes.toOllirType(intType);
@@ -71,61 +72,42 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
         return new OllirExprResult(code);
     }
 
-
     private OllirExprResult visitBinExpr(JmmNode node, Void unused) {
-
         var lhs = visit(node.getChild(0));
         var rhs = visit(node.getChild(1));
 
         StringBuilder computation = new StringBuilder();
-
-        // code to compute the children
         computation.append(lhs.getComputation());
         computation.append(rhs.getComputation());
 
-        // code to compute self
         Type resType = types.getExprType(node, table);
         String resOllirType = ollirTypes.toOllirType(resType);
         String code = ollirTypes.nextTemp() + resOllirType;
 
         computation.append(code).append(SPACE)
                 .append(ASSIGN).append(resOllirType).append(SPACE)
-                .append(lhs.getCode()).append(SPACE);
-
-        Type type = types.getExprType(node, table);
-        computation.append(getOllirOperator(node.get("op"))).append(ollirTypes.toOllirType(type)).append(SPACE)
+                .append(lhs.getCode()).append(SPACE)
+                .append(getOllirOperator(node.get("op"))).append(resOllirType).append(SPACE)
                 .append(rhs.getCode()).append(END_STMT);
 
         return new OllirExprResult(code, computation);
     }
 
-
     private OllirExprResult visitVarRef(JmmNode node, Void unused) {
-
         var id = node.get("name");
         Type type = types.getExprType(node, table);
         String ollirType = ollirTypes.toOllirType(type);
-
         String code = id + ollirType;
-
         return new OllirExprResult(code);
     }
 
-    /**
-     * Default visitor. Visits every child node and return an empty result.
-     *
-     * @param node
-     * @param unused
-     * @return
-     */
     private OllirExprResult defaultVisit(JmmNode node, Void unused) {
-
         for (var child : node.getChildren()) {
             visit(child);
         }
-
         return OllirExprResult.EMPTY;
     }
+
     private OllirExprResult visitTrue(JmmNode node, Void unused) {
         return new OllirExprResult("1.bool");
     }
@@ -145,12 +127,9 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
 
     private OllirExprResult visitNewArray(JmmNode node, Void unused) {
         var sizeExpr = visit(node.getChild(0));
-
         StringBuilder computation = new StringBuilder();
         computation.append(sizeExpr.getComputation());
-
         var code = "new(array, " + sizeExpr.getCode() + ").array.i32";
-
         return new OllirExprResult(code, computation);
     }
 
@@ -190,7 +169,11 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
         Type retType = types.getExprType(node, table);
         String retOllirType = ollirTypes.toOllirType(retType);
 
-        var code = object.getCode() + "." + methodName + "(" + argsCode + ")" + retOllirType;
+        var code = "invokevirtual(" + object.getCode() + ", \"" + methodName + "\"";
+        if (!argsCode.isEmpty()) {
+            code += ", " + argsCode;
+        }
+        code += ")" + retOllirType;
 
         return new OllirExprResult(code, computation);
     }
@@ -212,11 +195,11 @@ public class OllirExprGeneratorVisitor extends PreorderJmmVisitor<Void, OllirExp
         Type retType = types.getExprType(node, table);
         String retOllirType = ollirTypes.toOllirType(retType);
 
-        var code = "invokestatic(this, \"" + methodName + "\")" + retOllirType;
-
+        var code = "invokevirtual(this, \"" + methodName + "\"";
         if (!argsCode.isEmpty()) {
-            code = "invokestatic(this, \"" + methodName + "\", " + argsCode + ")" + retOllirType;
+            code += ", " + argsCode;
         }
+        code += ")" + retOllirType;
 
         return new OllirExprResult(code, computation);
     }

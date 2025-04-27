@@ -80,10 +80,8 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         JmmNode left = node.getChild(0);
         JmmNode right = node.getChild(1);
 
-        // Gerar a expressão da direita
         OllirExprResult rhs = exprVisitor.visit(right);
 
-        // Verificar se a esquerda é uma variável ou uma posição de array
         String leftCode;
         if (left.getKind().equals("ArrayAccessExpr")) {
             var arrayExpr = exprVisitor.visit(left.getChild(0));
@@ -93,8 +91,12 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
             code.append(indexExpr.getComputation());
 
             leftCode = arrayExpr.getCode() + "[" + indexExpr.getCode() + "].i32";
-        } else {
+        } else if (left.getKind().equals("Identifier")) {
             leftCode = left.get("name") + ollirTypes.toOllirType(types.getExprType(left, table));
+        } else {
+            // Erro de tipo que ainda não estás a tratar
+            System.out.println("AssignStmt: Tipo inesperado em lhs: " + left.getKind());
+            return "";
         }
 
         code.append(rhs.getComputation());
@@ -117,7 +119,6 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         var expr = node.getNumChildren() > 0 ? exprVisitor.visit(node.getChild(0)) : OllirExprResult.EMPTY;
 
-        // Se a função tem retorno de algo (não é void)
         Type retType;
         if (node.getAncestor(METHOD_DECL.getNodeName()).isPresent()) {
             var methodNode = node.getAncestor(METHOD_DECL.getNodeName()).get();
@@ -127,14 +128,20 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         }
 
         code.append(expr.getComputation());
-        code.append("ret");
-        code.append(ollirTypes.toOllirType(retType));
-        code.append(SPACE);
-        code.append(expr.getCode());
+        code.append("ret").append(ollirTypes.toOllirType(retType)).append(SPACE);
+
+        if (!expr.getCode().isEmpty()) {
+            code.append(expr.getCode());
+        } else {
+            // Se for void
+            code.append(".V");
+        }
+
         code.append(END_STMT);
 
         return code.toString();
     }
+
 
 
 
@@ -195,28 +202,36 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
 
     private String visitClass(JmmNode node, Void unused) {
-
         StringBuilder code = new StringBuilder();
 
         code.append(NL);
         code.append(table.getClassName());
-        
+
+        if (table.getSuper() != null) {
+            code.append(" extends ").append(table.getSuper());
+        }
+
         code.append(L_BRACKET);
         code.append(NL);
+
+        for (var field : node.getChildren(FIELD_DECL)) {
+            code.append(visit(field));
+        }
+
         code.append(NL);
 
         code.append(buildConstructor());
         code.append(NL);
 
-        for (var child : node.getChildren(METHOD_DECL)) {
-            var result = visit(child);
-            code.append(result);
+        for (var method : node.getChildren(METHOD_DECL)) {
+            code.append(visit(method));
         }
 
         code.append(R_BRACKET);
 
         return code.toString();
     }
+
 
     private String buildConstructor() {
 
