@@ -38,6 +38,8 @@ public class TypeUtils {
                 return new Type(node.get("name"), true);
             case "VoidType":
                 return new Type("void", false);
+            case "VarargType":
+                return new Type("int...", true);
             default:
                 throw new RuntimeException("Unknown type kind: " + node.getKind());
         }

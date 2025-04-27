@@ -46,14 +46,14 @@ public class JmmSymbolTableBuilder {
 
     private List<String> buildImports(JmmNode root) {
         List<String> imports = new ArrayList<>();
-        // Cada importDecl tem um nó importPartList
+        // Each importDecl has an importPartList node
         for (JmmNode importDecl : root.getChildren(Kind.IMPORT_DECL.getNodeName())) {
             List<String> importParts = new ArrayList<>();
-            // Pega o nó importPartList
+            // Get the importPartList node
             var lists = importDecl.getChildren(Kind.IMPORT_PART_LIST.getNodeName());
             if (!lists.isEmpty()) {
                 JmmNode list = lists.get(0);
-                // Agora colhe cada importPart dentro de importPartList
+                // Now collect each importPart within importPartList
                 for (JmmNode part : list.getChildren(Kind.IMPORT_PART.getNodeName())) {
                     importParts.add(part.get("name"));
                 }
@@ -62,8 +62,6 @@ public class JmmSymbolTableBuilder {
         }
         return imports;
     }
-
-
 
     private List<Symbol> buildFields(JmmNode classDecl) {
         List<Symbol> fields = new ArrayList<>();
@@ -99,18 +97,25 @@ public class JmmSymbolTableBuilder {
             String methodName = method.get("name");
             List<Symbol> paramList = new ArrayList<>();
             for (JmmNode paramListNode : method.getChildren(Kind.PARAM_LIST.getNodeName())) {
+                // Process normal parameters
                 for (JmmNode paramNode : paramListNode.getChildren(Kind.NORMAL_PARAM_DECL.getNodeName())) {
                     Type type = TypeUtils.convertType(paramNode.getChild(0));
                     String name = paramNode.get("name");
                     paramList.add(new Symbol(type, name));
                 }
+
+                // Process varargs parameters - must be the last parameter
                 for (JmmNode paramNode : paramListNode.getChildren(Kind.VARARGS_PARAM_DECL.getNodeName())) {
-                    Type type = TypeUtils.convertType(paramNode.getChild(0));
-                    if (!type.isArray()) {
-                        type = new Type(type.getName() + "...", true);
+                    Type baseType = TypeUtils.convertType(paramNode.getChild(0));
+                    // Add the "..." suffix to the type name to mark it as varargs
+                    String varargTypeName = baseType.getName();
+                    if (!varargTypeName.endsWith("...")) {
+                        varargTypeName += "...";
                     }
+                    // Always set isArray to true for varargs parameters
+                    Type varargType = new Type(varargTypeName, true);
                     String name = paramNode.get("name");
-                    paramList.add(new Symbol(type, name));
+                    paramList.add(new Symbol(varargType, name));
                 }
             }
             map.put(methodName, paramList);
@@ -133,4 +138,3 @@ public class JmmSymbolTableBuilder {
         return map;
     }
 }
-
