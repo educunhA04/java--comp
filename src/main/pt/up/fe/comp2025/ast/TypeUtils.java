@@ -123,6 +123,8 @@ public class TypeUtils {
         return fieldVar.map(Symbol::getType).orElse(null);
     }
 
-
+    public static Type newVoidType() {
+        return new Type("void", false);
+    }
 
 }

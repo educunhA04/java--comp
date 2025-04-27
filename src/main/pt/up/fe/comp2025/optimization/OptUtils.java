@@ -50,14 +50,14 @@ public class OptUtils {
     }
 
     private String toOllirType(String typeName) {
-
-        String type = "." + switch (typeName) {
-            case "int" -> "i32";
-            default -> throw new NotImplementedException(typeName);
+        return switch (typeName) {
+            case "int" -> ".i32";
+            case "boolean" -> ".bool";
+            case "void" -> ".V";
+            default -> "." + typeName;
         };
-
-        return type;
     }
+
 
 
 }

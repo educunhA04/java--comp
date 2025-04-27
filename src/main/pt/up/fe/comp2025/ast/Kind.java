@@ -19,6 +19,7 @@ public enum Kind {
     NORMAL_METHOD_DECL,
     PROGRAM,
     CLASS_DECL,
+    FIELD_DECL,
     VAR_DECL,
     TYPE,
     METHOD_DECL,
