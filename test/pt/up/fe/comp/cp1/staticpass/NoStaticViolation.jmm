@@ -1,0 +1,8 @@
+import System;
+class NoStaticViolation {
+    static void main(String[] args) {
+        int x;
+        x = 42;        // apenas variável local
+        System.out.print(x);
+    }
+}

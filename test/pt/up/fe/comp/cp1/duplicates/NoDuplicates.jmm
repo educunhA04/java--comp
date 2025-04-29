@@ -1,0 +1,9 @@
+import java.util.List;
+import java.util.Set;
+
+class NoDuplicates {
+    int x;
+    boolean y;
+    void foo() {}
+    int bar() { return 42; }
+}

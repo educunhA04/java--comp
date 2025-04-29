@@ -1,0 +1,4 @@
+// MainWrongParamType.jmm
+class MainWrongParamType {
+    static void main(int[] args) { }
+}

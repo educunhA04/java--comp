@@ -1,0 +1,7 @@
+class StaticFieldAndThisUsage {
+    int f;
+    static void main(String[] args) {
+        f = 2;         // falha
+        this.hashCode(); // falha
+    }
+}

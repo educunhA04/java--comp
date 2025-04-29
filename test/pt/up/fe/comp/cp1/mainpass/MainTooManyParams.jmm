@@ -1,0 +1,4 @@
+// MainTooManyParams.jmm
+class MainTooManyParams {
+    static void main(String[] args, String extra) { }
+}

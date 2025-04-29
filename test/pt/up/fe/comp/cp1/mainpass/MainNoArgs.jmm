@@ -1,0 +1,4 @@
+// MainNoArgs.jmm
+class MainNoArgs {
+    static void main() { }
+}

@@ -34,6 +34,12 @@ public class TypeUtils {
                 return new Type("int", true);
             case "ClassType":
                 return new Type(node.get("name"), false);
+            case "ObjectArrayType":
+                return new Type(node.get("name"), true);
+            case "VoidType":
+                return new Type("void", false);
+            case "VarargType":
+                return new Type("int...", true);
             default:
                 throw new RuntimeException("Unknown type kind: " + node.getKind());
         }
@@ -117,6 +123,8 @@ public class TypeUtils {
         return fieldVar.map(Symbol::getType).orElse(null);
     }
 
-
+    public static Type newVoidType() {
+        return new Type("void", false);
+    }
 
 }

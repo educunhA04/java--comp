@@ -1,0 +1,4 @@
+// MainCorrect.jmm
+class MainCorrect {
+    static void main(String[] args) { }
+}

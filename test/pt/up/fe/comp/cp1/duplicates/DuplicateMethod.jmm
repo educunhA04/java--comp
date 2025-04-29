@@ -1,0 +1,5 @@
+class DuplicateMethod {
+    void foo() {}
+    int bar() { return 0; }
+    void foo() {}
+}

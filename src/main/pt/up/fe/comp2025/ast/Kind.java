@@ -14,10 +14,12 @@ import java.util.List;
  */
 public enum Kind {
     // Already in Kind
+    VARARGS_PARAM_DECL,
+    NORMAL_PARAM_DECL,
     NORMAL_METHOD_DECL,
-    MAIN_METHOD_DECL,
     PROGRAM,
     CLASS_DECL,
+    FIELD_DECL,
     VAR_DECL,
     TYPE,
     METHOD_DECL,
@@ -29,6 +31,7 @@ public enum Kind {
     BINARY_EXPR,
     INTEGER_LITERAL,
     VAR_REF_EXPR,
+
 
     // Newly added to match grammar
     IMPORT_DECL,

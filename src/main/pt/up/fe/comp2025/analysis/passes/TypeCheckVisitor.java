@@ -160,79 +160,95 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                     return new Type("invalid", false);
                 }
                 if (table.getMethods().contains(methodName)) {
-                    // Se o metodo for assumido, ignora os argumentos.
+                    // If the method is assumed, ignore the arguments.
                     if (table.getReturnType(methodName).getName().equals("undefined")) {
                         return new Type("undefined", false);
                     }
                     List<Symbol> params = table.getParameters(methodName);
-                    List<JmmNode> arguments = expr.getChildren("Argument");
-                    // Alteração: detectar se o metodo é varargs usando a tabela de símbolos
-                    List<String> getVarargsMethods = table.getMethods().stream()
-                                .filter(method -> table.getParameters(method).stream()
-                                        .anyMatch(param -> param.getType().getName().endsWith("...")))
-                                .collect(Collectors.toList());
+                    List<JmmNode> arguments;
+                    var argListNodes = expr.getChildren("argList");
+                    if (argListNodes.isEmpty()) {
+                        arguments = List.of();
+                    } else {
+                        // The first argList (grammar rule) has expr of the arguments as children
+                        arguments = argListNodes.get(0).getChildren();
+                    }
 
-                    boolean isVarargsMethod = getVarargsMethods.contains(methodName);
-                        // continue with varargs logic...
+                    // Check if this method has varargs
+                    boolean isVarargsMethod = params.stream()
+                            .anyMatch(param -> param.getType().getName().endsWith("..."));
+
                     int fixedCount = isVarargsMethod ? params.size() - 1 : params.size();
-                    // Checa o número mínimo de argumentos (fixos).
+
+                    // Check minimum number of arguments (fixed ones)
                     if (arguments.size() < fixedCount) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                "Method call argument count mismatch in call to '" + methodName + "'.", null));
+                                "Not enough arguments in call to '" + methodName + "', expected at least " + fixedCount + ".", null));
                         return new Type("invalid", false);
                     }
-                    // Para métodos não varargs, o número deve ser exato.
+
+                    // For non-varargs methods, the number must be exact
                     if (!isVarargsMethod && arguments.size() != params.size()) {
                         addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                "Method call argument count mismatch in call to '" + methodName + "'.", null));
+                                "Method call argument count mismatch in call to '" + methodName + "', expected " +
+                                        params.size() + ", got " + arguments.size() + ".", null));
                         return new Type("invalid", false);
                     }
-                    // Verifica os parâmetros fixos.
+
+                    // Check fixed parameters
                     for (int i = 0; i < fixedCount; i++) {
                         Type expectedType = params.get(i).getType();
                         Type argType = getExprType(arguments.get(i));
                         if (!isAssignable(expectedType, argType)) {
                             addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                    "Method call argument type mismatch in call to '" + methodName + "'.", null));
+                                    "Method call argument type mismatch in call to '" + methodName +
+                                            "', parameter " + (i+1) + ".", null));
                             return new Type("invalid", false);
                         }
                     }
-                    // Se for metodo varargs, trata os argumentos varargs.
+
+                    // Handle varargs arguments if this is a varargs method
                     if (isVarargsMethod) {
-                        Type declaredVarargType = params.get(params.size()-1).getType(); // tipo do parâmetro varargs (array)
-                        // Caso 1: Nenhum argumento para varargs (somente os fixos) – válido.
+                        Type varargsParamType = params.get(params.size()-1).getType();
+                        // Get the base type without the "..." suffix
+                        String baseTypeName = varargsParamType.getName().replace("...", "");
+                        Type baseType = new Type(baseTypeName, false);
+
+                        // Case 1: No arguments for varargs (only fixed ones) - valid
                         if (arguments.size() == fixedCount) {
-                            // ok, o array varargs será vazio.
+                            // Ok, varargs array will be empty
                         }
-                        // Caso 2: Exatamente um argumento extra.
+                        // Case 2: Exactly one extra argument
                         else if (arguments.size() == fixedCount + 1) {
                             Type argType = getExprType(arguments.get(fixedCount));
-                            // Opção A: Se o argumento for um array compatível com o parâmetro varargs.
-                            if (argType.isArray() && argType.equals(declaredVarargType)) {
-                                // ok
+
+                            // Option A: If the argument is an array compatible with the varargs parameter
+                            if (argType.isArray() && baseTypeName.equals(argType.getName())) {
+                                // Ok
                             } else {
-                                // Opção B: Verifica se o argumento único é compatível com o tipo elemento do varargs.
-                                Type expectedElementType = new Type(declaredVarargType.getName().replace("...", ""), false);
-                                if (!isAssignable(expectedElementType, argType)) {
+                                // Option B: Check if the single argument is compatible with the element type
+                                if (!isAssignable(baseType, argType)) {
                                     addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                            "Method call vararg type mismatch in call to '" + methodName + "'.", null));
+                                            "Method call vararg type mismatch in call to '" + methodName +
+                                                    "', vararg parameter is incompatible.", null));
                                     return new Type("invalid", false);
                                 }
                             }
                         }
-                        // Caso 3: Mais de um argumento extra.
+                        // Case 3: More than one extra argument
                         else {
-                            Type expectedElementType = new Type(declaredVarargType.getName().replace("...", ""), false);
                             for (int i = fixedCount; i < arguments.size(); i++) {
                                 Type argType = getExprType(arguments.get(i));
-                                if (!isAssignable(expectedElementType, argType)) {
+                                if (!isAssignable(baseType, argType)) {
                                     addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
-                                            "Method call vararg type mismatch in call to '" + methodName + "'.", null));
+                                            "Method call vararg type mismatch in call to '" + methodName +
+                                                    "', vararg parameter " + (i+1-fixedCount) + " is incompatible.", null));
                                     return new Type("invalid", false);
                                 }
                             }
                         }
                     }
+
                     return table.getReturnType(methodName);
                 } else {
                     if (isLocal && table.getSuper() != null) {
@@ -241,9 +257,6 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                     return new Type("undefined", false);
                 }
             }
-
-
-
             case "NewClassExpr":
                 return new Type(expr.get("name"), false);
             case "NewArrayExpr": {
@@ -254,6 +267,15 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                     return new Type("invalid", false);
                 }
                 return new Type("int", true);
+            }
+            case "NewObjectArrayExpr": {
+                Type sizeType = getExprType(expr.getChild(0));
+                if (!sizeType.getName().equals("int") || sizeType.isArray()) {
+                    addReport(Report.newError(Stage.SEMANTIC, expr.getLine(), expr.getColumn(),
+                            "Array size expression must be int.", null));
+                    return new Type("invalid", false);
+                }
+                return new Type(expr.get("name"), true);
             }
             case "ArrayAccessExpr": {
                 Type arrayType = getExprType(expr.getChild(0));
@@ -268,9 +290,10 @@ public class TypeCheckVisitor extends AnalysisVisitor {
                             "Array index must be of type int.", null));
                     return new Type("invalid", false);
                 }
-                return new Type(arrayType.getName(), false);
+                // Remove "..." suffix if present when returning the element type
+                String elemTypeName = arrayType.getName().replace("...", "");
+                return new Type(elemTypeName, false);
             }
-            case "ArrayLiteralExpr":
             case "ArrayInitExpr": {
                 List<JmmNode> elements = expr.getChildren();
                 if (elements.isEmpty())
@@ -311,28 +334,38 @@ public class TypeCheckVisitor extends AnalysisVisitor {
     }
 
     private boolean isAssignable(Type target, Type source) {
-        // Se o tipo fonte for "undefined", consideramos que é compatível com qualquer tipo.
+        // If source type is "undefined", consider it compatible with any type
         if (source.getName().equals("undefined"))
             return true;
 
-        if (target.equals(source))
+        // Handle varargs type - strip "..." suffix for comparison
+        String targetName = target.getName().replace("...", "");
+        String sourceName = source.getName().replace("...", "");
+
+        // Create clean types for comparison
+        Type cleanTarget = new Type(targetName, target.isArray());
+        Type cleanSource = new Type(sourceName, source.isArray());
+
+        if (cleanTarget.equals(cleanSource))
             return true;
-        // Permite atribuição entre tipos de objetos externos:
-        if (!isPrimitive(target) && !isPrimitive(source)
-                && !target.getName().equals(table.getClassName())
-                && !source.getName().equals(table.getClassName())) {
+
+        // Allow assignment between external object types:
+        if (!isPrimitive(cleanTarget) && !isPrimitive(cleanSource)
+                && !cleanTarget.getName().equals(table.getClassName())
+                && !cleanSource.getName().equals(table.getClassName())) {
             return true;
         }
-        // Verifica a cadeia de herança para classes locais:
-        String superClass = getSuperClassName(source.getName());
+
+        // Check inheritance chain for local classes:
+        String superClass = getSuperClassName(cleanSource.getName());
         while (superClass != null) {
-            if (superClass.equals(target.getName()))
+            if (superClass.equals(cleanTarget.getName()))
                 return true;
             superClass = getSuperClassName(superClass);
         }
+
         return false;
     }
-
 
     private boolean isPrimitive(Type type) {
         String name = type.getName();
