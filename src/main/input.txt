@@ -1,8 +1,8 @@
-import System;
-class NoStaticViolation {
-    static void main(String[] args) {
-        int x;
-        x = 42;        // apenas variável local
-        System.out.print(x);
+import io;
+class Folding {
+    int fun() {
+        int a;
+        a = 2 + 3 * 4 / 7;
+        return a;
     }
 }
