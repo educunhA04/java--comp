@@ -15,7 +15,7 @@ public class StaticUsagePass {
     @Test
     public void noStaticViolation() {
         var result = TestUtils.analyse(
-                SpecsIo.getResource("pt/up/fe/comp/cp1/semanticanalysis/NoStaticViolation.jmm")
+                SpecsIo.getResource("pt/up/fe/comp/cp1/staticpass/NoStaticViolation.jmm")
         );
         noErrors(result);
     }
@@ -23,7 +23,7 @@ public class StaticUsagePass {
     @Test
     public void staticFieldUsageFails() {
         var result = TestUtils.analyse(
-                SpecsIo.getResource("pt/up/fe/comp/cp1/semanticanalysis/StaticFieldUsage.jmm")
+                SpecsIo.getResource("pt/up/fe/comp/cp1/staticpass/StaticFieldUsage.jmm")
         );
         mustFail(result);
     }
@@ -31,7 +31,7 @@ public class StaticUsagePass {
     @Test
     public void staticThisUsageFails() {
         var result = TestUtils.analyse(
-                SpecsIo.getResource("pt/up/fe/comp/cp1/semanticanalysis/StaticThisUsage.jmm.jmm")
+                SpecsIo.getResource("pt/up/fe/comp/cp1/staticpass/StaticThisUsage.jmm.jmm")
         );
         mustFail(result);
     }
@@ -39,7 +39,7 @@ public class StaticUsagePass {
     @Test
     public void staticFieldAndThisUsageFails() {
         var result = TestUtils.analyse(
-                SpecsIo.getResource("pt/up/fe/comp/cp1/semanticanalysis/StaticFieldAndThisUsage.jmm")
+                SpecsIo.getResource("pt/up/fe/comp/cp1/staticpass/StaticFieldAndThisUsage.jmm")
         );
         mustFail(result);
     }
