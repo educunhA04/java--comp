@@ -2,7 +2,12 @@ import io;
 class Folding {
     int fun() {
         int a;
-        a = 2 + 3 * 4 / 7;
+        a = 2;
+        return a;
+    }
+
+    int fu() {
+        int a;
         return a;
     }
 }

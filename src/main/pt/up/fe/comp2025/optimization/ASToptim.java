@@ -1,6 +1,8 @@
 package pt.up.fe.comp2025.optimization;
 import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
+import pt.up.fe.comp.jmm.ast.JmmNodeImpl;
+import pt.up.fe.comp2025.JavammParser;
 import pt.up.fe.comp2025.ast.Kind;
 
 import java.util.HashMap;
@@ -9,16 +11,43 @@ import static pt.up.fe.comp2025.ast.Kind.*;
 
 public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
 
+    private JmmNode copy(JmmNode jmmNode) {
+        JmmNodeImpl new_node = new JmmNodeImpl(jmmNode.getHierarchy());
+        for (String attribute : jmmNode.getAttributes()) {
+            new_node.put(attribute, jmmNode.get(attribute));
+        }
+        return (JmmNode) new_node;
+    }
     @Override
     protected void buildVisitor() {
         addVisit(BINARY_EXPR, this::visitBinary);
         addVisit(INTEGER_LITERAL, this::visitIntegerLit);
         addVisit(ASSIGN_STMT, this::visitAssign);
+        addVisit(IDENTIFIER_EXPR, this::visitVarRef);
         setDefaultVisit(this::visitDefault);
     }
 
+    private String visitVarRef(JmmNode jmmNode, HashMap<String, JmmNode> nodeHashMap) {
+        String varName = jmmNode.get("name");
+        System.out.println("nigga");
+        if(!nodeHashMap.containsKey(varName)) {
+            return "";
+        }
+        JmmNode node = copy(nodeHashMap.get(varName));
+        jmmNode.replace(node);
+        return node.get("value");
+    }
+
     private String visitAssign(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
+        String varName = jmmNode.get("name");
         visit(jmmNode.getChild(0), nodeVarMap);
+        JmmNode child = jmmNode.getChild(0);
+        if (child.getKind().equals(INTEGER_LITERAL.getNodeName())) {
+            nodeVarMap.put(varName, copy(child));
+        }
+        else {
+            nodeVarMap.remove(varName);
+        }
         return "";
     }
 
