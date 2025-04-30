@@ -23,25 +23,36 @@ public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
         addVisit(BINARY_EXPR, this::visitBinary);
         addVisit(INTEGER_LITERAL, this::visitIntegerLit);
         addVisit(ASSIGN_STMT, this::visitAssign);
-        addVisit(IDENTIFIER_EXPR, this::visitVarRef);
+        addVisit(IDENTIFIER_EXPR, this::visitIdExpr);
+        addVisit(NORMAL_METHOD_DECL, this::visitMethod);
         setDefaultVisit(this::visitDefault);
     }
 
-    private String visitVarRef(JmmNode jmmNode, HashMap<String, JmmNode> nodeHashMap) {
+    private String visitMethod(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
+        HashMap<String, JmmNode> newNodeVarMap = new HashMap<>();
+        for (JmmNode node : jmmNode.getChildren()) {
+            visit(node, newNodeVarMap);
+        }
+        return "";
+    }
+
+    private String visitIdExpr(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
         String varName = jmmNode.get("name");
-        System.out.println("nigga");
-        if(!nodeHashMap.containsKey(varName)) {
+        if(!nodeVarMap.containsKey(varName)) {
             return "";
         }
-        JmmNode node = copy(nodeHashMap.get(varName));
+        JmmNode node = copy(nodeVarMap.get(varName));
         jmmNode.replace(node);
         return node.get("value");
     }
 
     private String visitAssign(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
+        System.out.println(nodeVarMap);
         String varName = jmmNode.get("name");
+
         visit(jmmNode.getChild(0), nodeVarMap);
         JmmNode child = jmmNode.getChild(0);
+
         if (child.getKind().equals(INTEGER_LITERAL.getNodeName())) {
             nodeVarMap.put(varName, copy(child));
         }
@@ -64,15 +75,17 @@ public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
 
     private String visitBinary(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
         String op = jmmNode.get("op");
-        JmmNode leftChild = jmmNode.getChild(0);
-        JmmNode rightChild = jmmNode.getChild(1);
 
-        if (!(leftChild.getKind().equals(INTEGER_LITERAL.getNodeName())) &&
-                !(rightChild.getKind().equals(INTEGER_LITERAL.getNodeName()))) {
+
+        if (op.equals("<") || op.equals("&&")) {
             return "";
         }
-        String left = visit(leftChild, nodeVarMap);
-        String right = visit(rightChild, nodeVarMap);
+
+        String left = visit(jmmNode.getChild(0), nodeVarMap);
+        String right = visit(jmmNode.getChild(1), nodeVarMap);
+
+        JmmNode leftChild = jmmNode.getChild(0);
+        JmmNode rightChild = jmmNode.getChild(1);
 
         String result = "";
 

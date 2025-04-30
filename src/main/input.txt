@@ -1,13 +1,17 @@
 import io;
 class Folding {
-    int fun() {
+
+    int top() {
         int a;
-        a = 2;
+        int b;
+        a = 20 + 30 / 10;
+        b = a + 10;
+        a = this.fun();
         return a;
     }
 
-    int fu() {
-        int a;
-        return a;
+    int fun() {
+        return 10;
     }
+
 }
