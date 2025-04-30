@@ -1,8 +1,17 @@
-import System;
-class NoStaticViolation {
-    static void main(String[] args) {
-        int x;
-        x = 42;        // apenas variável local
-        System.out.print(x);
+import io;
+class Folding {
+
+    int top() {
+        int a;
+        int b;
+        a = 20 + 30 / 10;
+        b = a + 10;
+        a = this.fun();
+        return a;
     }
+
+    int fun() {
+        return 10;
+    }
+
 }

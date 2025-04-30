@@ -41,9 +41,12 @@ public class Launcher {
         System.out.println("AST: ");
         System.out.println(semanticsResult.getRootNode().toTree());
 
+        JmmOptimizationImpl optimization = new JmmOptimizationImpl();
 
         if (CompilerConfig.getOptimize(config)) {
             System.out.println("New AST: ");
+            optimization.optimize(semanticsResult);
+
             System.out.println(semanticsResult.getRootNode().toTree());
 
         }

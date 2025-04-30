@@ -66,11 +66,11 @@ argList
     ;
 
 expr
-    : expr op=('*' | '/') expr               #BinaryExpr
+    : '(' expr ')'                           #ParenExpr
+    | expr op=('*' | '/') expr               #BinaryExpr
     | expr op=('+' | '-') expr               #BinaryExpr
     | expr op=('<' | '&&') expr              #BinaryExpr
     | '!' expr                               #UnaryExpr
-    | '(' expr ')'                           #ParenExpr
     | 'new' name=ID '(' ')'                  #NewClassExpr
     | 'new' 'int' '[' expr ']'               #NewArrayExpr
     | '[' (expr (',' expr)*)? ']'            #ArrayInitExpr
