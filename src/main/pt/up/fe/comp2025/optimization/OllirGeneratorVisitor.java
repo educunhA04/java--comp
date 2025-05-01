@@ -37,6 +37,13 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(RETURN_STMT.getNodeName(),  this::visitReturn);
         addVisit(EXPR_STMT.getNodeName(),    this::visitExprStmt);
 
+        // after addVisit(EXPR_STMT...)
+        // after your EXPR_STMT handler
+        addVisit(ASSIGN_STMT.getNodeName(),       this::visitAssignStmt);
+        addVisit(ARRAY_ASSIGN_STMT.getNodeName(), this::visitAssignStmt);
+
+
+
         setDefaultVisit((node, unused) -> "");
     }
 
@@ -75,6 +82,86 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append("}\n");
         return code.toString();
     }
+
+    private Type getVariableType(String name) {
+        // 1) parameters of each method
+        for (String method : table.getMethods()) {
+            for (var param : table.getParameters(method)) {
+                if (param.getName().equals(name)) {
+                    return param.getType();
+                }
+            }
+            // 2) local variables of each method
+            for (var local : table.getLocalVariables(method)) {
+                if (local.getName().equals(name)) {
+                    return local.getType();
+                }
+            }
+        }
+        // 3) class fields
+        for (var field : table.getFields()) {
+            if (field.getName().equals(name)) {
+                return field.getType();
+            }
+        }
+        // Not found anywhere: error out
+        throw new RuntimeException("Undefined variable or field: " + name);
+    }
+
+
+
+    // Somewhere in OllirGeneratorVisitor:
+    private String visitAssignStmt(JmmNode stmt, Void unused) {
+        StringBuilder code = new StringBuilder();
+
+        if (stmt.getKind().equals(ASSIGN_STMT.getNodeName())) {
+            // Simple assign: only child(0) is the RHS expression
+            String name = stmt.get("name");
+            OllirExprResult rhs = exprVisitor.visit(stmt.getChild(0));
+            code.append(rhs.getComputation());
+
+            boolean isField = table.getFields().stream()
+                    .anyMatch(f -> f.getName().equals(name));
+            Type varType = isField
+                    ? table.getFields().stream()
+                    .filter(f -> f.getName().equals(name))
+                    .findFirst().get().getType()
+                    :  getVariableType(name);
+            String suffix = ollirTypes.toOllirType(varType);
+            String bare   = suffix.substring(1);
+
+            if (isField) {
+                code.append("putfield(this, ")
+                        .append(name).append(suffix)
+                        .append(", ").append(rhs.getCode())
+                        .append(").").append(bare).append(";\n");
+            } else {
+                code.append(name).append(suffix)
+                        .append(" :=.").append(bare)
+                        .append(" ").append(rhs.getCode())
+                        .append(";\n");
+            }
+
+        } else {
+            // ArrayAssignStmt: children [ index, RHS ], var name in stmt.get("name")
+            String name = stmt.get("name");
+            OllirExprResult idx = exprVisitor.visit(stmt.getChild(0));
+            OllirExprResult val = exprVisitor.visit(stmt.getChild(1));
+            code.append(idx.getComputation())
+                    .append(val.getComputation())
+                    .append("arraystore(")
+                    .append(name).append(", ")
+                    .append(idx.getCode()).append(", ")
+                    .append(val.getCode())
+                    .append(").V;\n");
+        }
+
+        return code.toString();
+    }
+
+
+
+
 
     private String visitFieldDecl(JmmNode field, Void unused) {
         String suffix    = ollirTypes.toOllirType(field.getChild(0));
