@@ -1,38 +1,33 @@
 package pt.up.fe.comp2025.optimization;
 
+/**
+ * Represents the result of generating OLLIR code for an expression.
+ * Contains both the computational part (setup instructions) and the actual expression code.
+ */
 public class OllirExprResult {
-
-    public static final OllirExprResult EMPTY = new OllirExprResult("", "");
-
     private final String computation;
     private final String code;
 
-    public OllirExprResult(String code, String computation) {
-        this.code = code;
+    public static final OllirExprResult EMPTY = new OllirExprResult("", "");
+
+    public OllirExprResult(String computation, String code) {
         this.computation = computation;
+        this.code = code;
     }
 
-    public OllirExprResult(String code) {
-        this(code, "");
-    }
-
-    public OllirExprResult(String code, StringBuilder computation) {
-        this(code, computation.toString());
-    }
-
+    /**
+     * Returns the computation part, which contains any setup instructions
+     * needed before the actual expression can be evaluated.
+     */
     public String getComputation() {
         return computation;
     }
 
+    /**
+     * Returns the code for the expression itself, which can be used
+     * in other expressions or as the right-hand side of an assignment.
+     */
     public String getCode() {
         return code;
-    }
-
-    @Override
-    public String toString() {
-        return "OllirNodeResult{" +
-                "computation='" + computation + '\'' +
-                ", code='" + code + '\'' +
-                '}';
     }
 }
