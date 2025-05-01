@@ -5,9 +5,7 @@ import pt.up.fe.comp.jmm.analysis.table.Type;
 import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2025.ast.TypeUtils;
-
 import java.util.stream.Collectors;
-
 import static pt.up.fe.comp2025.ast.Kind.*;
 
 public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
@@ -79,7 +77,6 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String visitFieldDecl(JmmNode field, Void unused) {
-        // Prefix with dot so OLLIR parser recognizes it
         String suffix    = ollirTypes.toOllirType(field.getChild(0));
         String fieldName = field.get("name");
         return ".field " + fieldName + suffix + ";";
@@ -120,7 +117,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private String visitReturn(JmmNode ret, Void unused) {
         var expr = ret.getNumChildren() > 0
                 ? exprVisitor.visit(ret.getChild(0))
-                : OllirExprResult.EMPTY;
+                : new OllirExprResult("", "");
 
         StringBuilder code = new StringBuilder();
         code.append(expr.getComputation());
@@ -137,12 +134,9 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         return code.toString();
     }
 
+    // Updated: emit only the computation (which includes any assignments) for expr statements
     private String visitExprStmt(JmmNode stmt, Void unused) {
-        // For calls and other expression statements
         var res = exprVisitor.visit(stmt.getChild(0));
-        StringBuilder code = new StringBuilder();
-        code.append(res.getComputation());
-        code.append(res.getCode()).append(";");
-        return code.toString();
+        return res.getComputation();
     }
 }
