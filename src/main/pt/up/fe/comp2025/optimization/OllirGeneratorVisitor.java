@@ -1,10 +1,13 @@
 package pt.up.fe.comp2025.optimization;
 
+import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.Type;
 import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2025.ast.TypeUtils;
+
+import java.util.List;
 import java.util.stream.Collectors;
 import static pt.up.fe.comp2025.ast.Kind.*;
 
@@ -14,6 +17,12 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private final TypeUtils types;
     private final OptUtils ollirTypes;
     private final OllirExprGeneratorVisitor exprVisitor;
+    private String currentMethod;
+
+    public void setCurrentMethod(String methodName) {
+        this.currentMethod = methodName;
+    }
+
 
     public OllirGeneratorVisitor(SymbolTable table) {
         this.table       = table;
@@ -62,9 +71,13 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         }
         code.append(" {\n\n");
 
-        // Fields
+        // Class‐level fields declared via FieldDecl
         for (var f : cls.getChildren(FIELD_DECL)) {
             code.append(visit(f)).append("\n");
+        }
+        // Also pick up VarDecl nodes at class scope
+        for (var f : cls.getChildren(VAR_DECL)) {
+            code.append(visitFieldDecl(f, null)).append("\n");
         }
         code.append("\n");
 
@@ -82,6 +95,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append("}\n");
         return code.toString();
     }
+
 
     private Type getVariableType(String name) {
         // 1) parameters of each method
@@ -108,25 +122,30 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         throw new RuntimeException("Undefined variable or field: " + name);
     }
 
-
-
-    // Somewhere in OllirGeneratorVisitor:
     private String visitAssignStmt(JmmNode stmt, Void unused) {
         StringBuilder code = new StringBuilder();
 
+        // pull parameters and locals once, with a null‐check
+        var params = table.getParameters(currentMethod);
+        var locals = table.getLocalVariables(currentMethod);
+        List<Symbol> paramList = (params == null ? List.of() : params);
+        List<Symbol> localList = (locals == null ? List.of() : locals);
+
         if (stmt.getKind().equals(ASSIGN_STMT.getNodeName())) {
-            // Simple assign: only child(0) is the RHS expression
             String name = stmt.get("name");
             OllirExprResult rhs = exprVisitor.visit(stmt.getChild(0));
             code.append(rhs.getComputation());
 
-            boolean isField = table.getFields().stream()
-                    .anyMatch(f -> f.getName().equals(name));
-            Type varType = isField
-                    ? table.getFields().stream()
-                    .filter(f -> f.getName().equals(name))
-                    .findFirst().get().getType()
-                    :  getVariableType(name);
+            // now safe to stream
+            boolean isParam = paramList.stream()
+                    .anyMatch(p -> p.getName().equals(name));
+            boolean isLocal = localList.stream()
+                    .anyMatch(l -> l.getName().equals(name));
+            boolean isField = !isParam && !isLocal &&
+                    table.getFields().stream()
+                            .anyMatch(f -> f.getName().equals(name));
+
+            Type varType = getVariableType(name);
             String suffix = ollirTypes.toOllirType(varType);
             String bare   = suffix.substring(1);
 
@@ -143,8 +162,8 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
             }
 
         } else {
-            // ArrayAssignStmt: children [ index, RHS ], var name in stmt.get("name")
-            String name = stmt.get("name");
+            // ArrayAssignStmt similarly guarded...
+            var name   = stmt.get("name");
             OllirExprResult idx = exprVisitor.visit(stmt.getChild(0));
             OllirExprResult val = exprVisitor.visit(stmt.getChild(1));
             code.append(idx.getComputation())
@@ -169,32 +188,32 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         return ".field " + fieldName + suffix + ";";
     }
 
-    private String visitMethodDecl(JmmNode method, Void unused) {
-        StringBuilder sb = new StringBuilder();
 
-        // Signature
+    protected String visitMethodDecl(JmmNode method, Void unused) {
+        // 1) record in _this_ visitor
+        String methodName = method.get("name");
+        this.currentMethod = methodName;
+        // 2) record in the expr‐visitor too
+        exprVisitor.setCurrentMethod(methodName);
+
+        StringBuilder sb = new StringBuilder();
         sb.append(".method ");
         if (method.getBoolean("isPublic", false)) sb.append("public ");
         if (method.getBoolean("isStatic", false)) sb.append("static ");
-        sb.append(method.get("name")).append("(");
+        sb.append(methodName).append("(");
         String params = method.getChild(1).getChildren(PARAM_DECL).stream()
                 .map(this::emitParam)
                 .collect(Collectors.joining(","));
         sb.append(params).append(")");
-
-        // Return type
         var retNode = method.getChild(0);
-        Type retT   = types.convertType(retNode);
-        sb.append(ollirTypes.toOllirType(retT)).append(" {\n");
-
-        // Body statements
+        sb.append(ollirTypes.toOllirType(types.convertType(retNode))).append(" {\n");
         for (var stmt : method.getChildren(STMT)) {
             sb.append("    ").append(visit(stmt)).append("\n");
         }
-
         sb.append("}");
         return sb.toString();
     }
+
 
     private String emitParam(JmmNode param) {
         String suffix   = ollirTypes.toOllirType(param.getChild(0));

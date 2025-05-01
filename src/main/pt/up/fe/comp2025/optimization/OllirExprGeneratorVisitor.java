@@ -16,6 +16,11 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     private final TypeUtils types;
     private final OptUtils ollirTypes;
     private int tempVarCounter = 0;
+    private String currentMethod;
+
+    public void setCurrentMethod(String methodName) {
+        this.currentMethod = methodName;
+    }
 
     public OllirExprGeneratorVisitor(SymbolTable table) {
         this.table = table;
@@ -68,24 +73,40 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         return new OllirExprResult("", "0.bool");
     }
 
-    private OllirExprResult visitIdentifier(JmmNode node, Void unused) {
-        String name = node.get("name");
-        boolean isField = table.getFields().stream()
-                .anyMatch(f -> f.getName().equals(name));
 
+    protected OllirExprResult visitIdentifier(JmmNode node, Void unused) {
+        String name = node.get("name");
+        // safely get params and locals (may be null)
+        var params = table.getParameters(currentMethod);
+        var locals = table.getLocalVariables(currentMethod);
+        boolean isParam = params != null && params.stream()
+                .anyMatch(p -> p.getName().equals(name));
+        boolean isLocal = locals != null && locals.stream()
+                .anyMatch(l -> l.getName().equals(name));
+        boolean isField = !isParam && !isLocal &&
+                table.getFields().stream()
+                        .anyMatch(f -> f.getName().equals(name));
+
+        // Figure out its true type
         Type varType = getVariableType(name);
-        String suffix = ollirTypes.toOllirType(varType); // ".i32", ".bool", etc.
-        String typeName = suffix.substring(1);
+        String suffix = ollirTypes.toOllirType(varType);  // e.g. ".i32"
+        String bare   = suffix.substring(1);               // e.g. "i32"
 
         if (isField) {
+            // only emit getfield when it's truly a class field
             String tmp = generateTempVar();
-            String comp = tmp + suffix + " :=." + typeName
-                    + " getfield(this, " + name + suffix + ")." + typeName + ";\n";
-            return new OllirExprResult(comp, tmp + suffix);
-        } else {
-            return new OllirExprResult("", name + suffix);
+            StringBuilder comp = new StringBuilder();
+            comp.append(tmp).append(suffix)
+                    .append(" :=.").append(bare)
+                    .append(" getfield(this, ").append(name).append(suffix)
+                    .append(").").append(bare).append(";\n");
+            return new OllirExprResult(comp.toString(), tmp + suffix);
         }
+
+        // otherwise just reference the local/param by name
+        return new OllirExprResult("", name + suffix);
     }
+
 
     private Type getVariableType(String name) {
         for (String m : table.getMethods()) {
