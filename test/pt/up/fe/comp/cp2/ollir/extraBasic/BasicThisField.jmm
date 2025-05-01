@@ -1,0 +1,9 @@
+class BasicThisField {
+    int f;
+
+    public int getF() {
+        return this.f;
+    }
+
+    public static void main(String[] args) { }
+}

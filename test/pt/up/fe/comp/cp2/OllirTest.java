@@ -342,4 +342,75 @@ public class OllirTest {
         CpUtils.assertEquals("Number of array reads", 6, numArrayReads, result);
     }
 
+    @Test
+    public void shadowingFieldParam() {
+        // pt/up/fe/comp/cp2/ollir/shadow/ShadowingParamField.jmm
+        var result = getOllirResult("extraBasic/ShadowingParamField.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+
+        // There should be zero getfield instructions (param x shadows field x)
+        var gets = CpUtils.getInstructions(GetFieldInstruction.class, foo);
+        assertTrue("Parameter should shadow field, so no getfield", gets.isEmpty());
+    }
+
+    @Test
+    public void arithmeticPrecedence() {
+        // pt/up/fe/comp/cp2/ollir/arithmetic/ArithmeticPrecedence.jmm
+        var result = getOllirResult("extraBasic/ArithmeticPrecedence.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+
+        // One multiply and one add
+        long mults = CpUtils.getInstructions(AssignInstruction.class, foo).stream()
+                .map(a -> (AssignInstruction) a)
+                .filter(ai -> ai.getRhs() instanceof BinaryOpInstruction
+                        && ((BinaryOpInstruction)ai.getRhs()).getOperation().getOpType() == OperationType.MUL)
+                .count();
+        long adds = CpUtils.getInstructions(AssignInstruction.class, foo).stream()
+                .map(a -> (AssignInstruction) a)
+                .filter(ai -> ai.getRhs() instanceof BinaryOpInstruction
+                        && ((BinaryOpInstruction)ai.getRhs()).getOperation().getOpType() == OperationType.ADD)
+                .count();
+
+        assertEquals("Expected exactly one multiply", 1, mults);
+        assertEquals("Expected exactly one add",      1, adds);
+    }
+
+    @Test
+    public void basicThisField() {
+        // pt/up/fe/comp/cp2/ollir/basic/BasicThisField.jmm
+        var result = getOllirResult("extraBasic/BasicThisField.jmm");
+        Method getF = CpUtils.getMethod(result, "getF");
+        assertNotNull("Could not find getF()", getF);
+
+        // One getfield for this.f
+        var gets = CpUtils.getInstructions(GetFieldInstruction.class, getF);
+        assertEquals("Expected 1 getfield for this.f", 1, gets.size());
+    }
+
+    @Test
+    public void nestedArrayAccessEdge() {
+        // pt/up/fe/comp/cp2/ollir/arrays/NestedArrayAccessEdge.jmm
+        var result = getOllirResult("extraBasic/NestedArrayAccessEdge.jmm");
+        Method main = CpUtils.getMethod(result, "main");
+        assertNotNull("Could not find main()", main);
+
+        // Count arraystore instructions
+        long stores = CpUtils.getInstructions(AssignInstruction.class, main).stream()
+                .map(ai -> (AssignInstruction) ai)
+                .filter(ai -> ai.getDest() instanceof ArrayOperand)
+                .count();
+        assertEquals("Expected 4 arraystores", 4, stores);
+
+        // Count array‐load (AssignInstruction whose RHS is ArrayOperand load)
+        long loads = CpUtils.getInstructions(AssignInstruction.class, main).stream()
+                .map(ai -> (AssignInstruction) ai)
+                .filter(ai -> CpUtils.getElements(ai.getRhs()).stream()
+                        .anyMatch(e -> e instanceof ArrayOperand))
+                .count();
+        assertTrue("Expected at least 3 array‐loads", loads >= 3);
+    }
+
+
 }

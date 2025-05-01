@@ -16,6 +16,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     private final TypeUtils types;
     private final OptUtils ollirTypes;
     private int tempVarCounter = 0;
+    private int labelCounter   = 0;
     private String currentMethod;
 
     public void setCurrentMethod(String methodName) {
@@ -38,7 +39,9 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
         // Variables
         addVisit(IDENTIFIER_EXPR.getNodeName(), this::visitIdentifier);
-        addVisit(THIS_EXPR.getNodeName(), this::visitThis);
+        addVisit(THIS_EXPR      .getNodeName(), this::visitThis);
+        addVisit(VAR_REF_EXPR   .getNodeName(), this::visitVarRef);
+
 
         // Operations
         addVisit(BINARY_EXPR.getNodeName(), this::visitBinaryExpr);
@@ -108,6 +111,31 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
 
+    private OllirExprResult visitVarRef(JmmNode node, Void unused) {
+        // Make sure this node has two children: 'this' and 'f'
+        OllirExprResult qual = visit(node.getChildren().get(0));
+        String fieldName    = node.getChildren().get(1).get("name");
+
+        Type    t      = getVariableType(fieldName);
+        String  suffix = ollirTypes.toOllirType(t);  // e.g. ".i32"
+        String  bare   = suffix.substring(1);        // e.g. "i32"
+
+        String tmp = generateTempVar();
+        StringBuilder code = new StringBuilder();
+        code.append(qual.getComputation())
+                .append(tmp).append(suffix)
+                .append(" :=.").append(bare)
+                .append(" getfield(")
+                .append(qual.getCode()).append(", ")
+                .append(fieldName).append(suffix)
+                .append(").").append(bare).append(";\n");
+
+        return new OllirExprResult(code.toString(), tmp + suffix);
+    }
+
+
+
+
     private Type getVariableType(String name) {
         for (String m : table.getMethods()) {
             var p = table.getParameters(m).stream()
@@ -123,21 +151,92 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     private OllirExprResult visitThis(JmmNode node, Void unused) {
-        return new OllirExprResult("", "this." + table.getClassName());
+        return new OllirExprResult("", "this");
+    }
+
+    private OllirExprResult visitAnd(JmmNode node) {
+        OllirExprResult l = visit(node.getChildren().get(0));
+        OllirExprResult r = visit(node.getChildren().get(1));
+
+        String L_right = "L_r" + labelCounter++;
+        String L_true  = "L_t" + labelCounter++;
+        String L_false = "L_f" + labelCounter++;
+        String L_end   = "L_e" + labelCounter++;
+        String tmp     = generateTempVar();
+
+        StringBuilder code = new StringBuilder();
+        // Evaluate left
+        code.append(l.getComputation());
+        // if left true → test right, else → false
+        code.append("if(")
+                .append(l.getCode())
+                .append(") goto ")
+                .append(L_right)
+                .append(";\n");
+        code.append("goto ")
+                .append(L_false)
+                .append(";\n");
+
+        // Evaluate right
+        code.append(L_right).append(":\n");
+        code.append(r.getComputation());
+        // if right true → true, else → false
+        code.append("if(")
+                .append(r.getCode())
+                .append(") goto ")
+                .append(L_true)
+                .append(";\n");
+        code.append("goto ")
+                .append(L_false)
+                .append(";\n");
+
+        // True branch
+        code.append(L_true).append(":\n");
+        code.append(tmp)
+                .append(".bool :=.bool 1.bool;\n");
+        code.append("goto ")
+                .append(L_end)
+                .append(";\n");
+
+        // False branch
+        code.append(L_false).append(":\n");
+        code.append(tmp)
+                .append(".bool :=.bool 0.bool;\n");
+
+        // Join
+        code.append(L_end).append(":\n");
+
+        // Return the full short‐circuit code and the result var
+        return new OllirExprResult(
+                code.toString(),
+                String.format("%s.bool", tmp)
+        );
     }
 
     private OllirExprResult visitBinaryExpr(JmmNode node, Void unused) {
         String op = node.get("op");
+        if (op.equals("&&")) return visitAnd(node);
+
+        // fallback for all other ops (unchanged)
         OllirExprResult l = visit(node.getChildren().get(0));
         OllirExprResult r = visit(node.getChildren().get(1));
-        String tmp = generateTempVar();
+        String tmp  = generateTempVar();
         String type = getBinaryExprType(op);
-        String comp = l.getComputation() + r.getComputation()
-                + tmp + "." + type + " :=." + type + " "
-                + l.getCode() + " " + getOllirOp(op) + "." + type + " "
-                + r.getCode() + ";\n";
-        return new OllirExprResult(comp, tmp + "." + type);
+
+        StringBuilder comp = new StringBuilder();
+        comp.append(l.getComputation())
+                .append(r.getComputation())
+                .append(tmp).append('.').append(type)
+                .append(" :=.").append(type)
+                .append(' ').append(l.getCode())
+                .append(' ').append(getOllirOp(op)).append('.').append(type)
+                .append(' ').append(r.getCode())
+                .append(";\n");
+
+        return new OllirExprResult(comp.toString(),
+                tmp + "." + type);
     }
+
 
     private String getBinaryExprType(String op) {
         return (op.equals("&&") || op.equals("<")) ? "bool" : "i32";

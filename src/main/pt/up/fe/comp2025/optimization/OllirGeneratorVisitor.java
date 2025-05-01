@@ -207,9 +207,12 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         sb.append(params).append(")");
         var retNode = method.getChild(0);
         sb.append(ollirTypes.toOllirType(types.convertType(retNode))).append(" {\n");
-        for (var stmt : method.getChildren(STMT)) {
-            sb.append("    ").append(visit(stmt)).append("\n");
-        }
+        for (var child : method.getChildren()) {
+            String stmtCode = visit(child);
+            if (!stmtCode.isBlank()) {
+                sb.append("    ").append(stmtCode).append("\n");
+                }
+            }
         sb.append("}");
         return sb.toString();
     }

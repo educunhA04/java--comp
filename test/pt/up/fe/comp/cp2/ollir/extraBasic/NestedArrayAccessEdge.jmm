@@ -1,0 +1,14 @@
+class NestedArray {
+    public static void main(String[] args) {
+        int[] a;
+        int[] b;
+        a = new int[5];
+        b = new int[5];
+        // store into a[b[2]] multiple times
+        b[2] = 1;
+        a[b[2]] = 42;
+        a[b[2] + 1] = 43;
+        a[b[2] * 2] = 44;
+        return;
+    }
+}
