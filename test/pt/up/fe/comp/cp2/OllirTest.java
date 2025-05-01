@@ -412,5 +412,82 @@ public class OllirTest {
         assertTrue("Expected at least 3 array‐loads", loads >= 3);
     }
 
+    @Test
+    public void arithmeticSimpleSub() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_sub.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // check we emit a SUB operation
+        CpUtils.assertHasOperation(OperationType.SUB, foo, result);
+    }
+
+    @Test
+    public void arithmeticSimpleMul() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_mul.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        CpUtils.assertHasOperation(OperationType.MUL, foo, result);
+    }
+
+    @Test
+    public void arithmeticSimpleDiv() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_div.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        CpUtils.assertHasOperation(OperationType.DIV, foo, result);
+    }
+
+    @Test
+    public void arithmeticLeftAssociative() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_leftAssoc.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // 1+2+3 should compile into two ADDs
+        long adds = CpUtils.getInstructions(AssignInstruction.class, foo).stream()
+                .map(ai -> (AssignInstruction) ai)
+                .filter(ai -> ai.getRhs() instanceof BinaryOpInstruction &&
+                        ((BinaryOpInstruction)ai.getRhs())
+                                .getOperation().getOpType()== OperationType.ADD)
+                .count();
+        assertEquals("Expected two ADDs", 2, adds);
+    }
+
+    @Test
+    public void arithmeticWithVariables() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_varAdd.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        CpUtils.assertHasOperation(OperationType.ADD, foo, result);
+    }
+
+    @Test
+    public void arithmeticNested() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_nested.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // (1+2)*(3-4)/5 has 1 ADD, 1 SUB, 1 MUL, 1 DIV
+        long adds = CpUtils.countOp(foo, OperationType.ADD);
+        long subs = CpUtils.countOp(foo, OperationType.SUB);
+        long muls = CpUtils.countOp(foo, OperationType.MUL);
+        long divs = CpUtils.countOp(foo, OperationType.DIV);
+        assertEquals(1, adds);
+        assertEquals(1, subs);
+        assertEquals(1, muls);
+        assertEquals(1, divs);
+    }
+
+    @Test
+    public void arithmeticDeepNested() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_deepNested.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // ((1+2)*(3+4)) - (5/(6-7))
+        assertEquals(2, CpUtils.countOp(foo, OperationType.ADD));
+        assertEquals(2, CpUtils.countOp(foo, OperationType.SUB));
+        assertEquals(1, CpUtils.countOp(foo, OperationType.MUL));
+        assertEquals(1, CpUtils.countOp(foo, OperationType.DIV));
+    }
+
+
 
 }

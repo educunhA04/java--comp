@@ -59,6 +59,8 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         // Other
         addVisit(LENGTH_EXPR.getNodeName(), this::visitLength);
 
+        addVisit(PAREN_EXPR.getNodeName(), this::visitParenExpr);
+
         // Default: invalid produces no code
         setDefaultVisit((node, unused) -> new OllirExprResult("", ""));
     }
@@ -66,6 +68,11 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     private OllirExprResult visitIntLiteral(JmmNode node, Void unused) {
         String value = node.get("value");
         return new OllirExprResult("", value + ".i32");
+    }
+
+    private OllirExprResult visitParenExpr(JmmNode node, Void unused) {
+        // Simply unwrap the parentheses and recurse
+        return visit(node.getChildren().get(0));
     }
 
     private OllirExprResult visitTrueExpr(JmmNode node, Void unused) {

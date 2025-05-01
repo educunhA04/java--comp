@@ -500,7 +500,7 @@ public class CpUtils {
     /**
      * Verifies if the given code matches (contains) the given regex
      *
-     * @param code
+     * @param result
      * @param regex
      */
     public static void matches(JasminResult result, String regex) {
@@ -834,4 +834,16 @@ public class CpUtils {
         return ollirResult;
     }
 
+    public static int countOp(Method foo, OperationType operationType) {
+        return (int) foo.getInstructions().stream()
+                // keep only assignments whose RHS is a binary operation
+                .filter(inst -> inst instanceof AssignInstruction)
+                .map(inst  -> (AssignInstruction) inst)
+                .filter(ai -> {
+                    var rhs = ai.getRhs();
+                    return rhs instanceof BinaryOpInstruction
+                            && ((BinaryOpInstruction) rhs).getOperation().getOpType() == operationType;
+                })
+                .count();
+    }
 }
