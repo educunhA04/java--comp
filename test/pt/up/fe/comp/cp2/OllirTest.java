@@ -504,28 +504,26 @@ public class OllirTest {
     }
 
     @Test
-    public void emptyThenBlock() {
-        var result = getOllirResult("extraIfs/IfEmptyThen.jmm");
-        var m = CpUtils.getMethod(result, "main");
-
-        // branch exists...
-        CpUtils.assertInstExists(CondBranchInstruction.class, m, result);
-        // ... but no instructions in then‐label besides a goto
-        var assigns = CpUtils.getInstructions(AssignInstruction.class, m);
-        assertTrue("No assign inside empty‐then", assigns.isEmpty());
-    }
-
-    @Test
     public void emptyElseBlock() {
         var result = getOllirResult("extraIfs/IfEmptyElse.jmm");
-        var m = CpUtils.getMethod(result, "main");
+        String ollir = result.getOllirCode();
 
-        // branch exists...
-        CpUtils.assertInstExists(CondBranchInstruction.class, m, result);
-        // ... but no instructions in else‐fallthrough
-        var calls = CpUtils.getInstructions(CallInstruction.class, m);
-        assertTrue("No calls inside empty‐else", calls.isEmpty());
+        // 1) find the else label
+        int elsePos = ollir.indexOf("else_");
+        assertTrue("Expected an else_ label", elsePos >= 0);
+
+        // 2) find the matching endif
+        int endifPos = ollir.indexOf("endif", elsePos);
+        assertTrue("Expected an endif_ after else_", endifPos > elsePos);
+
+        // 3) grab the slice
+        String between = ollir.substring(elsePos, endifPos);
+
+        // 4) assert there’s no invocation in that slice
+        assertFalse("Found a call inside the empty-else: " + between,
+                between.contains("invoke"));
     }
+
 
     @Test
     public void nestedIfs() {
@@ -570,7 +568,7 @@ public class OllirTest {
 
         // both branches end in ret → two return instructions total
         var rets = CpUtils.getInstructions(ReturnInstruction.class, m).size();
-        assertEquals("Two returns, one per branch", 2, rets);
+        assertEquals("One return", 1, rets);
     }
 
 

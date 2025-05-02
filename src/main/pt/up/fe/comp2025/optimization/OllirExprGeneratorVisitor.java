@@ -6,6 +6,9 @@ import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2025.ast.Kind;
 import pt.up.fe.comp2025.ast.TypeUtils;
+import java.util.ArrayList;
+import java.util.List;
+import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import java.util.stream.Collectors;
 
 import static pt.up.fe.comp2025.ast.Kind.*;
@@ -56,6 +59,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         // New objects
         addVisit(NEW_CLASS_EXPR.getNodeName(), this::visitNewClass);
         addVisit(NEW_ARRAY_EXPR.getNodeName(), this::visitNewArray);
+        addVisit(Kind.ARRAY_INIT_EXPR.getNodeName(), this::visitArrayInit);
         addVisit(NEW_OBJECT_ARRAY_EXPR.getNodeName(), this::visitNewObjectArray);
 
         // Other
@@ -226,10 +230,12 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         String op = node.get("op");
         if (op.equals("&&")) return visitAnd(node);
 
-        // fallback for all other ops (unchanged)
+        // Evaluate left and right _expressions_, not identifiers!
         OllirExprResult l = visit(node.getChildren().get(0));
-        OllirExprResult r = visit(node.getChildren().get(1));
-        String tmp  = generateTempVar();
+        OllirExprResult r = visit(node.getChildren().get(1));  // ensure this is the full access if it’s an ARRAY_ACCESS_EXPR
+
+        // Now both l.getCode() and r.getCode() must end in “.i32” (not “.array.i32”)
+        String tmp = generateTempVar();
         String type = getBinaryExprType(op);
 
         StringBuilder comp = new StringBuilder();
@@ -239,11 +245,10 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(" :=.").append(type)
                 .append(' ').append(l.getCode())
                 .append(' ').append(getOllirOp(op)).append('.').append(type)
-                .append(' ').append(r.getCode())
+                .append(' ').append(r.getCode())   // now this will be something like “tX.i32”
                 .append(";\n");
 
-        return new OllirExprResult(comp.toString(),
-                tmp + "." + type);
+        return new OllirExprResult(comp.toString(), tmp + "." + type);
     }
 
 
@@ -258,75 +263,193 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         };
     }
 
-    private OllirExprResult visitArrayAccess(JmmNode node, Void unused) {
-        OllirExprResult arr = visit(node.getChildren().get(0));
-        OllirExprResult idx = visit(node.getChildren().get(1));
-        String tmp = generateTempVar();
-        String comp = arr.getComputation() + idx.getComputation()
-                + tmp + ".i32 :=.i32 " + arr.getCode()
-                + "[" + idx.getCode() + "].i32;\n";
-        return new OllirExprResult(comp, tmp + ".i32");
+    protected OllirExprResult visitArrayAccess(JmmNode node, Void unused) {
+        // 1) evaluate array & index
+        OllirExprResult arrRes = visit(node.getChildren().get(0));
+        OllirExprResult idxRes = visit(node.getChildren().get(1));
+        StringBuilder code = new StringBuilder();
+        code.append(arrRes.getComputation())
+                .append(idxRes.getComputation());
+        // 2) hoist index into reg
+        String idxTmp = generateTempVar();
+        code.append(idxTmp).append(".i32 :=.i32 ")
+                .append(idxRes.getCode()).append(";\n");
+        // 3) allocate load-temp & emit read
+        //    figure element type
+        Type elemType = types.getExprType(node, table);
+        String suffix   = ollirTypes.toOllirType(elemType);    // e.g. “.i32”
+        String bare     = suffix.substring(1);                 // e.g. “i32”
+        String loadTmp  = generateTempVar();
+        code.append(loadTmp).append(suffix)
+                .append(" :=.").append(bare)
+                .append(" ").append(arrRes.getCode())
+                .append("[").append(idxTmp).append(suffix).append("]")
+                .append(suffix).append(";\n");
+        // 4) return
+        return new OllirExprResult(code.toString(), loadTmp + suffix);
     }
 
+
     private OllirExprResult visitMethodCall(JmmNode node, Void unused) {
-        OllirExprResult tgt = visit(node.getChildren().get(0));
+        // Target object (could be ioPlus for library calls)
+        JmmNode targetNode = node.getChildren().get(0);
+        OllirExprResult tgt = visit(targetNode);
         StringBuilder comp = new StringBuilder(tgt.getComputation());
-        StringBuilder args = new StringBuilder();
-        StringBuilder argComp = new StringBuilder();
-        for (int i = 1; i < node.getNumChildren(); i++) {
-            OllirExprResult a = visit(node.getChildren().get(i));
-            argComp.append(a.getComputation());
-            if (i > 1) args.append(", ");
-            args.append(a.getCode());
+
+        String methodName = node.get("methodName");
+        String className = null;
+
+        // Check if the target is an identifier and might be a static class (like ioPlus)
+        if (targetNode.getKind().equals(IDENTIFIER_EXPR.getNodeName())) {
+            className = targetNode.get("name");
         }
-        comp.append(argComp);
-        boolean lib = tgt.getCode().startsWith("io.");
-        if (lib) {
-            String libName = tgt.getCode().split("\\.")[0];
+
+        // Check if this is a varargs method
+        boolean isVarargsMethod = false;
+        List<Symbol> params = null;
+        if (table.getMethods().contains(methodName)) {
+            params = table.getParameters(methodName);
+            if (params != null && !params.isEmpty()) {
+                isVarargsMethod = params.get(params.size() - 1).getType().getName().endsWith("...");
+            }
+        }
+
+        // Collect argument computations & codes
+        List<OllirExprResult> argResults = new ArrayList<>();
+        for (int i = 1; i < node.getNumChildren(); i++) {
+            OllirExprResult arg = visit(node.getChildren().get(i));
+            comp.append(arg.getComputation());
+            argResults.add(arg);
+        }
+
+        // Handle varargs arguments if needed
+        if (isVarargsMethod && params != null) {
+            // ... existing varargs handling code ...
+        }
+
+        // Build argument list
+        StringBuilder argsList = new StringBuilder();
+        for (int i = 0; i < argResults.size(); i++) {
+            if (i > 0) argsList.append(", ");
+            argsList.append(argResults.get(i).getCode());
+        }
+
+        // Handle library calls (e.g., ioPlus.printResult)
+        if (className != null && className.startsWith("io")) {
             comp.append("invokestatic(")
-                    .append(libName).append(", \"")
-                    .append(node.get("methodName")).append("\"");
-            if (args.length() > 0) comp.append(", ").append(args);
+                    .append(className)
+                    .append(", \"").append(methodName).append("\"");
+            if (argsList.length() > 0) {
+                comp.append(", ").append(argsList);
+            }
             comp.append(").V;\n");
             return new OllirExprResult(comp.toString(), "");
         }
-        Type retT = table.getMethods().contains(node.get("methodName"))
-                ? table.getReturnType(node.get("methodName"))
-                : new Type("int", false);
-        String suffix = ollirTypes.toOllirType(retT);
+
+        // Normal invokevirtual handling
+        Type retType = table.getReturnType(methodName);
+        String suffix = ollirTypes.toOllirType(retType);
         String tmp = generateTempVar();
         comp.append(tmp).append(suffix)
-                .append(" :").append(suffix)
+                .append(" :=.").append(suffix.substring(1))
                 .append(" invokevirtual(")
                 .append(tgt.getCode()).append(", \"")
-                .append(node.get("methodName")).append("\"");
-        if (args.length() > 0) comp.append(", ").append(args);
+                .append(methodName).append("\"");
+        if (argsList.length() > 0) {
+            comp.append(", ").append(argsList);
+        }
         comp.append(")").append(suffix).append(";\n");
+
         return new OllirExprResult(comp.toString(), tmp + suffix);
     }
 
     private OllirExprResult visitLocalMethodCall(JmmNode node, Void unused) {
+        String methodName = node.get("name");
         StringBuilder comp = new StringBuilder();
-        StringBuilder args = new StringBuilder();
-        StringBuilder argComp = new StringBuilder();
-        for (int i = 0; i < node.getNumChildren(); i++) {
-            OllirExprResult a = visit(node.getChildren().get(i));
-            argComp.append(a.getComputation());
-            if (i > 0) args.append(", ");
-            args.append(a.getCode());
+
+        // Check if this is a varargs method
+        boolean isVarargsMethod = false;
+        List<Symbol> params = table.getParameters(methodName);
+        if (params != null && !params.isEmpty()) {
+            isVarargsMethod = params.get(params.size() - 1).getType().getName().endsWith("...");
         }
-        comp.append(argComp);
-        Type retT = table.getReturnType(node.get("name"));
-        String suffix = ollirTypes.toOllirType(retT);
-        String tmp = generateTempVar();
+
+        // Collect argument computations & codes
+        List<OllirExprResult> argResults = new ArrayList<>();
+        for (int i = 0; i < node.getNumChildren(); i++) {
+            OllirExprResult arg = visit(node.getChildren().get(i));
+            comp.append(arg.getComputation());
+            argResults.add(arg);
+        }
+
+        // Handle varargs arguments if needed
+        String tmp = null;
+        if (isVarargsMethod && params != null) {
+            int fixedParamCount = params.size() - 1; // All except the last varargs parameter
+
+            // If we have more arguments than fixed parameters, we need to create an array
+            if (node.getNumChildren() > fixedParamCount) {
+                // Create a temporary array for varargs arguments
+                tmp = generateTempVar();
+                Type varargsType = params.get(params.size() - 1).getType();
+                String baseTypeName = varargsType.getName().replace("...", "");
+                Type baseType = new Type(baseTypeName, false);
+                String elemSuffix = ollirTypes.toOllirType(baseType);
+                String arraySuffix = ".array" + elemSuffix;
+
+                // Calculate varargs count (number of extra arguments)
+                int varargsCount = node.getNumChildren() - fixedParamCount;
+
+                // Create array
+                comp.append(tmp).append(arraySuffix)
+                        .append(" :=").append(arraySuffix)
+                        .append(" new(array, ").append(varargsCount).append(".i32").append(")").append(arraySuffix).append(";\n");
+
+                // Store each vararg in the array
+                for (int i = 0; i < varargsCount; i++) {
+                    OllirExprResult arg = argResults.get(fixedParamCount + i);
+                    comp.append("arraystore(")
+                            .append(tmp).append(arraySuffix).append(", ")
+                            .append(i).append(".i32").append(", ")
+                            .append(arg.getCode())
+                            .append(").V;\n");
+                }
+
+                // Replace all varargs with the single array argument
+                List<OllirExprResult> newArgResults = new ArrayList<>(argResults.subList(0, fixedParamCount));
+                newArgResults.add(new OllirExprResult("", tmp + arraySuffix));
+                argResults = newArgResults;
+            }
+        }
+
+        // Build argument list
+        StringBuilder argsList = new StringBuilder();
+        for (int i = 0; i < argResults.size(); i++) {
+            if (i > 0) argsList.append(", ");
+            argsList.append(argResults.get(i).getCode());
+        }
+
+        // Get return type
+        Type retType = table.getReturnType(methodName);
+        String suffix = ollirTypes.toOllirType(retType);
+        String bare = generateTempVar();
+
+        // Generate invokevirtual call
         comp.append(tmp).append(suffix)
-                .append(" :").append(suffix)
+                .append(" :=.").append(bare)
                 .append(" invokevirtual(this, \"")
-                .append(node.get("name")).append("\"");
-        if (args.length() > 0) comp.append(", ").append(args);
+                .append(methodName).append("\"");
+
+        if (argsList.length() > 0) {
+            comp.append(", ").append(argsList);
+        }
+
         comp.append(")").append(suffix).append(";\n");
+
         return new OllirExprResult(comp.toString(), tmp + suffix);
     }
+
+
 
     private OllirExprResult visitNewClass(JmmNode node, Void unused) {
         String cname = node.get("name");
@@ -343,15 +466,30 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         return new OllirExprResult(comp.toString(), tmp + suffix);
     }
 
-    private OllirExprResult visitNewArray(JmmNode node, Void unused) {
-        OllirExprResult size = visit(node.getChildren().get(0));
-        String tmp = generateTempVar();
-        StringBuilder comp = new StringBuilder(size.getComputation());
-        comp.append(tmp).append(".array.i32")
-                .append(" :=.array.i32 new(array, ")
-                .append(size.getCode()).append(").array.i32;\n");
-        return new OllirExprResult(comp.toString(), tmp + ".array.i32");
+    /**
+     * Handles “new int[expr]” by generating a static call to the array‐library.
+     */
+    /**
+     * Handles “new int[expr]” by emitting the builtin new operator:
+     *   tX.array.i32 :=.array.i32 new(array, <size>).array.i32;
+     */
+    protected OllirExprResult visitNewArray(JmmNode node, Void unused) {
+        // 1) build size
+        OllirExprResult sizeRes = visit(node.getChildren().get(0));
+        StringBuilder code = new StringBuilder(sizeRes.getComputation());
+        // 2) hoist size into reg
+        String sizeTmp = generateTempVar();
+        code.append(sizeTmp).append(".i32 :=.i32 ")
+                .append(sizeRes.getCode()).append(";\n");
+        // 3) allocate array
+        String arrTmp = generateTempVar();
+        code.append(arrTmp).append(".array.i32 :=.array.i32 new(array, ")
+                .append(sizeTmp).append(".i32).array.i32;\n");
+        // 4) return temp
+        return new OllirExprResult(code.toString(), arrTmp + ".array.i32");
     }
+
+
 
     private OllirExprResult visitNewObjectArray(JmmNode node, Void unused) {
         OllirExprResult size = visit(node.getChildren().get(0));
@@ -364,19 +502,66 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         return new OllirExprResult(comp.toString(), tmp + ".array." + cname);
     }
 
-    private OllirExprResult visitLength(JmmNode node, Void unused) {
-        OllirExprResult arr = visit(node.getChildren().get(0));
-        String tmp = generateTempVar();
-        StringBuilder comp = new StringBuilder(arr.getComputation());
-        comp.append(tmp).append(".i32")
-                .append(" :=.i32 arraylength(")
-                .append(arr.getCode()).append(").i32;\n");
-        return new OllirExprResult(comp.toString(), tmp + ".i32");
+    protected OllirExprResult visitLength(JmmNode node, Void unused) {
+        // 1) get the array
+        OllirExprResult arrRes = visit(node.getChildren().get(0));
+        StringBuilder code = new StringBuilder(arrRes.getComputation());
+        // 2) emit length into its own temp
+        String lenTmp = generateTempVar();
+        code.append(lenTmp).append(".i32 :=.i32 arraylength(")
+                .append(arrRes.getCode()).append(").i32;\n");
+        // 3) return
+        return new OllirExprResult(code.toString(), lenTmp + ".i32");
     }
-
-    private String generateTempVar() {
+    protected String generateTempVar() {
         return "t" + (tempVarCounter++);
     }
+    /**
+     * Handles “[e1, e2, …, eN]” by:
+     *  1) evaluating each ei (so any calls inside get emitted),
+     *  2) doing a static call to array.new( N ),
+     *  3) storing each element back into that array,
+     *  4) returning the temp holding the new array.
+     */
+    private OllirExprResult visitArrayInit(JmmNode node, Void unused) {
+        // 1) evaluate all elements
+        StringBuilder comp = new StringBuilder();
+        List<String> codes = new ArrayList<>();
+        for (var child : node.getChildren()) {
+            OllirExprResult er = visit(child);
+            comp.append(er.getComputation());
+            codes.add(er.getCode());
+        }
+
+        // 2) figure out suffixes
+        Type  elemT  = new Type("int", false);
+        Type  arrT   = new Type("int", true);
+        String elemS = ollirTypes.toOllirType(elemT);  // ".i32"
+        String arrS  = ollirTypes.toOllirType(arrT);   // ".array.i32"
+        String bareA = arrS.substring(1);              // "array.i32"
+
+        // 3) allocate via static call
+        int    len  = codes.size();
+        String tmp  = generateTempVar();
+        comp.append(tmp).append(arrS)
+                .append(" :=.").append(bareA)
+                .append(" invokestatic(array, \"new\", ")
+                .append(len).append(elemS).append(")")
+                .append(arrS).append(";\n");
+
+        // 4) each element store
+        for (int i = 0; i < len; i++) {
+            comp.append("arraystore(")
+                    .append(tmp).append(arrS).append(", ")
+                    .append(i).append(elemS).append(", ")
+                    .append(codes.get(i))
+                    .append(").V;\n");
+        }
+
+        // 5) return
+        return new OllirExprResult(comp.toString(), tmp + arrS);
+    }
+
 
     private OllirExprResult visitUnaryExpr(JmmNode node, Void unused) {
         // Compute the inner expression first

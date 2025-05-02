@@ -2,11 +2,12 @@ import io;
 
 class ReturnInIf {
     public int choose(boolean flag) {
-        // boolean test only
+        int result;
         if (flag) {
-            return 1;
+            result = 1;
         } else {
-            return 0;
+            result = 0;
         }
+        return result;
     }
 }

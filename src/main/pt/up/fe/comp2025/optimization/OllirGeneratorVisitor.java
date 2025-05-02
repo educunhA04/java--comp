@@ -72,6 +72,8 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         return (node == null) ? "" : visit(node);
     }
 
+
+
     /**
      * Safely evaluate an expression node.
      * Returns an empty computation + code if node is null.
@@ -149,63 +151,110 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         throw new RuntimeException("Undefined variable or field: " + name);
     }
 
-    private String visitAssignStmt(JmmNode stmt, Void unused) {
-        StringBuilder code = new StringBuilder();
 
-        // pull parameters and locals once, with a null‐check
+    protected String visitAssignStmt(JmmNode stmt, Void unused) {
+        StringBuilder sb = new StringBuilder();
+
+        // fetch method-scope parameters and locals
         var params = table.getParameters(currentMethod);
         var locals = table.getLocalVariables(currentMethod);
-        List<Symbol> paramList = (params == null ? List.of() : params);
-        List<Symbol> localList = (locals == null ? List.of() : locals);
+        List<Symbol> paramList = params == null ? List.of() : params;
+        List<Symbol> localList = locals == null ? List.of() : locals;
 
         if (stmt.getKind().equals(ASSIGN_STMT.getNodeName())) {
+            // --- ordinary x = e; ---
             String name = stmt.get("name");
             OllirExprResult rhs = exprVisitor.visit(stmt.getChild(0));
-            code.append(rhs.getComputation());
+            sb.append(rhs.getComputation());
 
-            // now safe to stream
-            boolean isParam = paramList.stream()
-                    .anyMatch(p -> p.getName().equals(name));
-            boolean isLocal = localList.stream()
-                    .anyMatch(l -> l.getName().equals(name));
+            boolean isParam = paramList.stream().anyMatch(p -> p.getName().equals(name));
+            boolean isLocal = localList.stream().anyMatch(l -> l.getName().equals(name));
             boolean isField = !isParam && !isLocal &&
-                    table.getFields().stream()
-                            .anyMatch(f -> f.getName().equals(name));
+                    table.getFields().stream().anyMatch(f -> f.getName().equals(name));
 
             Type varType = getVariableType(name);
-            String suffix = ollirTypes.toOllirType(varType);
-            String bare   = suffix.substring(1);
+            String suffix = ollirTypes.toOllirType(varType);   // e.g. ".i32"
+            String bare   = suffix.substring(1);                // e.g. "i32"
 
             if (isField) {
-                code.append("putfield(this, ")
+                sb.append("putfield(this, ")
                         .append(name).append(suffix)
                         .append(", ").append(rhs.getCode())
-                        .append(").").append(bare).append(";\n");
+                        .append(").").append(bare)
+                        .append(";\n");
             } else {
-                code.append(name).append(suffix)
+                sb.append(name).append(suffix)
                         .append(" :=.").append(bare)
                         .append(" ").append(rhs.getCode())
                         .append(";\n");
             }
-
         } else {
-            // ArrayAssignStmt similarly guarded...
-            var name   = stmt.get("name");
-            OllirExprResult idx = exprVisitor.visit(stmt.getChild(0));
-            OllirExprResult val = exprVisitor.visit(stmt.getChild(1));
-            code.append(idx.getComputation())
-                    .append(val.getComputation())
-                    .append("arraystore(")
-                    .append(name).append(", ")
-                    .append(idx.getCode()).append(", ")
-                    .append(val.getCode())
-                    .append(").V;\n");
+            // --- array assign: name[idx] = val; ---
+            String name = stmt.get("name");
+
+            // detect if 'name' is a field
+            boolean isParam = paramList.stream().anyMatch(p -> p.getName().equals(name));
+            boolean isLocal = localList.stream().anyMatch(l -> l.getName().equals(name));
+            boolean isField = !isParam && !isLocal &&
+                    table.getFields().stream().anyMatch(f -> f.getName().equals(name));
+
+            // determine array type and suffix
+            Type arrType = getVariableType(name);                      // e.g. int[]
+            String arrSuffix = ollirTypes.toOllirType(arrType);         // e.g. ".array.i32"
+            String arrBare   = arrSuffix.substring(1);                  // e.g. "array.i32"
+            String arrRef;
+
+            // hoist field getfield if needed
+            if (isField) {
+                String tmpArr = exprVisitor.generateTempVar();
+                sb.append(tmpArr).append(arrSuffix)
+                        .append(" :=.").append(arrBare)
+                        .append(" getfield(this, ")
+                        .append(name).append(arrSuffix)
+                        .append(").").append(arrBare)
+                        .append(";\n");
+                arrRef = tmpArr + arrSuffix;
+            } else {
+                arrRef = name + arrSuffix;
+            }
+
+            // 1) evaluate and hoist index
+            OllirExprResult idxRes = exprVisitor.visit(stmt.getChild(0));
+            sb.append(idxRes.getComputation());
+            String tmpIdx = exprVisitor.generateTempVar();
+            sb.append(tmpIdx).append(".i32 :=.i32 ")
+                    .append(idxRes.getCode()).append(";\n");
+
+            // 2) evaluate and hoist value
+            OllirExprResult valRes = exprVisitor.visit(stmt.getChild(1));
+            sb.append(valRes.getComputation());
+            // element type is base of array
+            String elemName = arrType.getName().replace("[]", "");
+            String elemSuf  = ollirTypes.toOllirType(new Type(elemName, false)); // ".i32"
+            String elemBare = elemSuf.substring(1);                                // "i32"
+            String tmpVal = exprVisitor.generateTempVar();
+            sb.append(tmpVal).append(elemSuf)
+                    .append(" :=.").append(elemBare)
+                    .append(" ").append(valRes.getCode())
+                    .append(";\n");
+
+            // 3) single arraystore call
+            // 3) emit direct array‐slot assignment
+            sb.append(arrRef)                      // e.g. "a.array.i32" or "t7.array.i32"
+                    .append("[")
+                    .append(tmpIdx).append(".i32")       // e.g. "t2.i32"
+                    .append("]")
+                    .append(elemSuf)                     // ".i32"
+                    .append(" :=.")
+                    .append(elemBare)                    // "i32"
+                    .append(" ")
+                    .append(tmpVal).append(elemSuf)      // e.g. "t5.i32"
+                    .append(";\n");
+
         }
 
-        return code.toString();
+        return sb.toString();
     }
-
-
 
 
 
@@ -309,54 +358,54 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String visitIf(JmmNode node, Void unused) {
-        // need at least a condition + then‐block
+        // 1) Need at least (cond) and (then)
         if (node.getNumChildren() < 2) return "";
 
+        // 2) Extract AST nodes
         JmmNode condNode = node.getChild(0);
         JmmNode thenNode = node.getChild(1);
-        JmmNode elseNode = (node.getNumChildren() >= 3)
-                ? node.getChild(2)
-                : null;
 
-        // Evaluate condition safely
+        // Check if there's an explicit else node, even if it might be empty
+        boolean hasElseClause = node.getNumChildren() >= 3;
+        JmmNode elseNode = hasElseClause ? node.getChild(2) : null;
+
+        // 3) Evaluate the condition
         OllirExprResult cond = safeEvalExpr(condNode);
         StringBuilder code = new StringBuilder(cond.getComputation());
         String var = cond.getCode();
 
+        // 4) Fresh labels
         int id = labelCount++;
-        String thenLbl = "then_"  + id;
-        String elseLbl = "else_"  + id;
-        String endLbl  = "endif_" + id;
+        String thenLbl = "then_" + id;
+        String elseLbl = "else_" + id;
+        String endLbl = "endif_" + id;
 
-        // Jump into then or else/end
-        code.append("if(").append(var).append(") goto ")
-                .append(thenLbl).append(";\n");
+        // 5) Branch: if true → then, else → else
+        code.append("if(").append(var).append(") goto ").append(thenLbl).append(";\n")
+                .append("goto ").append(elseLbl).append(";\n");
 
+        // 6) THEN block
+        code.append(thenLbl).append(":\n")
+                .append(safeVisitStmt(thenNode)).append("\n")
+                .append("goto ").append(endLbl).append(";\n");
+
+        // 7) ELSE label (always emitted if there's an else clause)
+        code.append(elseLbl).append(":\n");
+
+        // Only append content if the else node has statements
         if (elseNode != null) {
-            // has an else-branch
-            code.append("goto ").append(elseLbl).append(";\n")
-                    // then block
-                    .append(thenLbl).append(":\n")
-                    .append(safeVisitStmt(thenNode)).append("\n")
-                    // skip else
-                    .append("goto ").append(endLbl).append(";\n")
-                    // else block
-                    .append(elseLbl).append(":\n")
-                    .append(safeVisitStmt(elseNode)).append("\n")
-                    // join
-                    .append(endLbl).append(":\n");
-        } else {
-            // no else
-            code.append("goto ").append(endLbl).append(";\n")
-                    // then block
-                    .append(thenLbl).append(":\n")
-                    .append(safeVisitStmt(thenNode)).append("\n")
-                    // join
-                    .append(endLbl).append(":\n");
+            String elseCode = safeVisitStmt(elseNode);
+            if (!elseCode.isBlank()) {
+                code.append(elseCode).append("\n");
+            }
         }
+
+        // 8) JOIN
+        code.append(endLbl).append(":\n");
 
         return code.toString();
     }
+
 
     private String visitWhile(JmmNode node, Void unused) {
         // need at least a condition + body

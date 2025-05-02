@@ -1,15 +1,16 @@
+
 import io;
 
 class IfInsideWhile {
-    public void loopTest(int n) {
-        // outer loop: only '<'
-        while (-n < 0) {
-            // inner if must avoid '==' → use '<'
-            // print only when n == 0 → replace `n*2 == 0` with `n < 1`
+    public int loopTest(int n) {
+        while (true) {
             if (n < 1) {
                 io.print(n);
             }
-            n = n - 1;
+            else {
+                n = n - 1;
+            }
         }
+        return n;
     }
 }
