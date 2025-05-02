@@ -1,7 +1,8 @@
 import io;
 
-NestedIf {
+class NestedIf {
     public int foo(int a, int b) {
+        // both comparisons use '<'
         if (a < b) {
             io.print(a);
             if (b < 10) {

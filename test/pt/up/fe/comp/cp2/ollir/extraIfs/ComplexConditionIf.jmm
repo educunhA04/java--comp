@@ -1,10 +1,12 @@
 import io;
 
-ComplexConditionIf {
-    public static main(String[] args) {
+class ComplexConditionIf {
+    public static void main(String[] args) {
         int p; boolean q; boolean r;
         p = 5; q = true; r = false;
-        if (p < 10 && q || !r) {
+        // (p < 10 && q) || !r
+        // ===> equivalent to: !(r && !(p < 10 && q))
+        if (!(r && !(p < 10 && q))) {
             io.print(1);
         } else {
             io.print(0);

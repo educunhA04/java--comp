@@ -1,7 +1,8 @@
 import io;
 
-ReturnInIf {
+class ReturnInIf {
     public int choose(boolean flag) {
+        // boolean test only
         if (flag) {
             return 1;
         } else {

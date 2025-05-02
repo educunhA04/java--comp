@@ -57,8 +57,31 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
         addVisit(IF_STMT.getNodeName(), this::visitIf);
 
+        addVisit(WHILE_STMT.getNodeName(), this::visitWhile);
+
         setDefaultVisit((node, unused) -> "");
     }
+
+    // In OllirGeneratorVisitor.java, add these two helpers:
+
+    /**
+     * Safely visit a statement node (for your .visit(...) calls).
+     * Returns "" if node is null or malformed.
+     */
+    private String safeVisitStmt(JmmNode node) {
+        return (node == null) ? "" : visit(node);
+    }
+
+    /**
+     * Safely evaluate an expression node.
+     * Returns an empty computation + code if node is null.
+     */
+    private OllirExprResult safeEvalExpr(JmmNode node) {
+        return (node == null)
+                ? new OllirExprResult("", "")
+                : exprVisitor.visit(node);
+    }
+
 
     private String visitProgram(JmmNode prog, Void unused) {
         return visit(prog.getChildren(CLASS_DECL).get(0));
@@ -286,53 +309,87 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String visitIf(JmmNode node, Void unused) {
-        // 1) Evaluate the condition
-        var condRes = exprVisitor.visit(node.getChild(0));
-        StringBuilder code = new StringBuilder(condRes.getComputation());
-        String tmpBool = condRes.getCode();  // e.g. "t0.bool"
+        // need at least a condition + then‐block
+        if (node.getNumChildren() < 2) return "";
 
-        // 2) Prepare labels
+        JmmNode condNode = node.getChild(0);
+        JmmNode thenNode = node.getChild(1);
+        JmmNode elseNode = (node.getNumChildren() >= 3)
+                ? node.getChild(2)
+                : null;
+
+        // Evaluate condition safely
+        OllirExprResult cond = safeEvalExpr(condNode);
+        StringBuilder code = new StringBuilder(cond.getComputation());
+        String var = cond.getCode();
+
         int id = labelCount++;
-        String thenLbl  = "then"  + id;
-        String endifLbl = "endif" + id;
-        boolean hasElse = node.getNumChildren() == 3;
+        String thenLbl = "then_"  + id;
+        String elseLbl = "else_"  + id;
+        String endLbl  = "endif_" + id;
 
-        // 3) Get the raw bodies
-        String thenCode = visit(node.getChild(1));
-        String elseCode = hasElse ? visit(node.getChild(2)) : "";
+        // Jump into then or else/end
+        code.append("if(").append(var).append(") goto ")
+                .append(thenLbl).append(";\n");
 
-        // 4) Emit the branch structure:
-
-        // 4.1) CondBranch
-        code.append("if(")
-                .append(tmpBool)
-                .append(") goto ")
-                .append(thenLbl)
-                .append(";\n");
-
-        // 4.2) Else‐fallthrough (or “no‐else”)
-        if (hasElse) {
-            // else block runs if cond is false
-            if (!elseCode.isBlank()) {
-                code.append(elseCode).append("\n");
-            }
-        }
-        // whether there was an else or not, false branch must jump over then
-        code.append("goto ").append(endifLbl).append(";\n");
-
-        // 4.3) Then‐label
-        code.append(thenLbl).append(":\n");
-        if (!thenCode.isBlank()) {
-            code.append(thenCode).append("\n");
+        if (elseNode != null) {
+            // has an else-branch
+            code.append("goto ").append(elseLbl).append(";\n")
+                    // then block
+                    .append(thenLbl).append(":\n")
+                    .append(safeVisitStmt(thenNode)).append("\n")
+                    // skip else
+                    .append("goto ").append(endLbl).append(";\n")
+                    // else block
+                    .append(elseLbl).append(":\n")
+                    .append(safeVisitStmt(elseNode)).append("\n")
+                    // join
+                    .append(endLbl).append(":\n");
         } else {
-            // empty then‐block: at least one instruction
-            code.append("goto ").append(endifLbl).append(";\n");
+            // no else
+            code.append("goto ").append(endLbl).append(";\n")
+                    // then block
+                    .append(thenLbl).append(":\n")
+                    .append(safeVisitStmt(thenNode)).append("\n")
+                    // join
+                    .append(endLbl).append(":\n");
         }
-
-        // 4.4) End‐label
-        code.append(endifLbl).append(":\n");
 
         return code.toString();
     }
+
+    private String visitWhile(JmmNode node, Void unused) {
+        // need at least a condition + body
+        if (node.getNumChildren() < 2) return "";
+
+        JmmNode condNode = node.getChild(0);
+        JmmNode bodyNode = node.getChild(1);
+
+        int id = labelCount++;
+        String condLbl = "whileCond_" + id;
+        String bodyLbl = "whileBody_" + id;
+        String endLbl  = "whileEnd_"  + id;
+
+        StringBuilder code = new StringBuilder();
+        // jump to test
+        code.append("goto ").append(condLbl).append(";\n")
+                // loop body
+                .append(bodyLbl).append(":\n")
+                .append(safeVisitStmt(bodyNode)).append("\n")
+                // condition
+                .append(condLbl).append(":\n");
+
+        // evaluate condition safely
+        OllirExprResult cond = safeEvalExpr(condNode);
+        code.append(cond.getComputation())
+                .append("if(").append(cond.getCode()).append(") goto ")
+                .append(bodyLbl).append(";\n")
+                // exit
+                .append(endLbl).append(":\n");
+
+        return code.toString();
+    }
+
+
 
 }

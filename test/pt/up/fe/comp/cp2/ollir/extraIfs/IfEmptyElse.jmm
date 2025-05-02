@@ -1,7 +1,7 @@
 import io;
 
-IfEmptyElse {
-    public static main(String[] args) {
+class IfEmptyElse {
+    public static void main(String[] args) {
         int y;
         y = 42;
         if (y < 100) {
