@@ -19,6 +19,8 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private final OllirExprGeneratorVisitor exprVisitor;
     private String currentMethod;
 
+    private static int labelCount = 0 ;
+
     public void setCurrentMethod(String methodName) {
         this.currentMethod = methodName;
     }
@@ -51,7 +53,9 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(ASSIGN_STMT.getNodeName(),       this::visitAssignStmt);
         addVisit(ARRAY_ASSIGN_STMT.getNodeName(), this::visitAssignStmt);
 
+        addVisit(BLOCK_STMT.getNodeName(), this::visitBlockStmt);
 
+        addVisit(IF_STMT.getNodeName(), this::visitIf);
 
         setDefaultVisit((node, unused) -> "");
     }
@@ -190,32 +194,50 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
 
     protected String visitMethodDecl(JmmNode method, Void unused) {
-        // 1) record in _this_ visitor
         String methodName = method.get("name");
         this.currentMethod = methodName;
-        // 2) record in the expr‐visitor too
         exprVisitor.setCurrentMethod(methodName);
 
+        // Build the method signature
         StringBuilder sb = new StringBuilder();
         sb.append(".method ");
         if (method.getBoolean("isPublic", false)) sb.append("public ");
         if (method.getBoolean("isStatic", false)) sb.append("static ");
-        sb.append(methodName).append("(");
-        String params = method.getChild(1).getChildren(PARAM_DECL).stream()
-                .map(this::emitParam)
-                .collect(Collectors.joining(","));
-        sb.append(params).append(")");
-        var retNode = method.getChild(0);
-        sb.append(ollirTypes.toOllirType(types.convertType(retNode))).append(" {\n");
+        sb.append(methodName)
+                .append("(")
+                .append(method.getChild(1).getChildren(PARAM_DECL).stream()
+                        .map(this::emitParam)
+                        .collect(Collectors.joining(",")))
+                .append(")")
+                .append(ollirTypes.toOllirType(
+                        types.convertType(method.getChild(0))))
+                .append(" {\n");
+
+        // Track whether we already saw a ret
+        boolean hasReturn = false;
+
+        // Emit each stmt in the body
         for (var child : method.getChildren()) {
             String stmtCode = visit(child);
             if (!stmtCode.isBlank()) {
                 sb.append("    ").append(stmtCode).append("\n");
+                if (stmtCode.trim().startsWith("ret")) {
+                    hasReturn = true;
                 }
             }
+        }
+
+        // If this is a void method (".V") and no 'ret' was emitted, add one now
+        String ollirRetType = ollirTypes.toOllirType(
+                types.convertType(method.getChild(0)));  // e.g. ".V"
+        if (".V".equals(ollirRetType) && !hasReturn) {
+            sb.append("    ret.V;\n");
+        }
+
         sb.append("}");
         return sb.toString();
     }
+
 
 
     private String emitParam(JmmNode param) {
@@ -248,4 +270,69 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         var res = exprVisitor.visit(stmt.getChild(0));
         return res.getComputation();
     }
+
+    private String visitBlockStmt(JmmNode block, Void unused) {
+        StringBuilder code = new StringBuilder();
+        // each child is itself a stmt node
+        for (var stmt : block.getChildren()) {
+            String stmtCode = visit(stmt);
+            if (!stmtCode.isBlank()) {
+                code.append(stmtCode);
+                // indent/newline as you prefer; tests won’t mind extra newlines
+                code.append("\n");
+            }
+        }
+        return code.toString();
+    }
+
+    private String visitIf(JmmNode node, Void unused) {
+        // 1) Evaluate the condition
+        var condRes = exprVisitor.visit(node.getChild(0));
+        StringBuilder code = new StringBuilder(condRes.getComputation());
+        String tmpBool = condRes.getCode();  // e.g. "t0.bool"
+
+        // 2) Prepare labels
+        int id = labelCount++;
+        String thenLbl  = "then"  + id;
+        String endifLbl = "endif" + id;
+        boolean hasElse = node.getNumChildren() == 3;
+
+        // 3) Get the raw bodies
+        String thenCode = visit(node.getChild(1));
+        String elseCode = hasElse ? visit(node.getChild(2)) : "";
+
+        // 4) Emit the branch structure:
+
+        // 4.1) CondBranch
+        code.append("if(")
+                .append(tmpBool)
+                .append(") goto ")
+                .append(thenLbl)
+                .append(";\n");
+
+        // 4.2) Else‐fallthrough (or “no‐else”)
+        if (hasElse) {
+            // else block runs if cond is false
+            if (!elseCode.isBlank()) {
+                code.append(elseCode).append("\n");
+            }
+        }
+        // whether there was an else or not, false branch must jump over then
+        code.append("goto ").append(endifLbl).append(";\n");
+
+        // 4.3) Then‐label
+        code.append(thenLbl).append(":\n");
+        if (!thenCode.isBlank()) {
+            code.append(thenCode).append("\n");
+        } else {
+            // empty then‐block: at least one instruction
+            code.append("goto ").append(endifLbl).append(";\n");
+        }
+
+        // 4.4) End‐label
+        code.append(endifLbl).append(":\n");
+
+        return code.toString();
+    }
+
 }
