@@ -1,0 +1,13 @@
+import io;
+
+ComplexConditionIf {
+    public static main(String[] args) {
+        int p; boolean q; boolean r;
+        p = 5; q = true; r = false;
+        if (p < 10 && q || !r) {
+            io.print(1);
+        } else {
+            io.print(0);
+        }
+    }
+}

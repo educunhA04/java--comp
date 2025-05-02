@@ -1,0 +1,15 @@
+import io;
+
+NestedIf {
+    public int foo(int a, int b) {
+        if (a < b) {
+            io.print(a);
+            if (b < 10) {
+                io.print(b);
+            }
+        } else {
+            io.print(0);
+        }
+        return 0;
+    }
+}

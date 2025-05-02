@@ -1,0 +1,10 @@
+import io;
+
+IfEmptyThen {
+    public static main(String[] args) {
+        boolean b;
+        b = true;
+        if (b) { }
+        io.print(0);
+    }
+}

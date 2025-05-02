@@ -1,0 +1,11 @@
+import io;
+
+IfWithoutElse {
+    public static main(String[] args) {
+        int x;
+        x = 1;
+        if (x > 0) {
+            io.print(x);
+        }
+    }
+}

@@ -488,6 +488,90 @@ public class OllirTest {
         assertEquals(1, CpUtils.countOp(foo, OperationType.DIV));
     }
 
+    // --------------- extra‐ifs tests ---------------
+
+    @Test
+    public void ifWithoutElse() {
+        var result = getOllirResult("extraIfs/IfWithoutElse.jmm");
+        var m = CpUtils.getMethod(result, "main");
+
+        // should see exactly one conditional branch and no goto-to-end
+        var branches = CpUtils.getInstructions(CondBranchInstruction.class, m);
+        CpUtils.assertEquals("Expected one if‐branch", 1, branches.size(), result);
+
+        var gotos = CpUtils.getInstructions(GotoInstruction.class, m);
+        CpUtils.assertTrue("Should have at least one goto (to endif)", gotos.size() >= 1, result);
+    }
+
+    @Test
+    public void emptyThenBlock() {
+        var result = getOllirResult("extraIfs/IfEmptyThen.jmm");
+        var m = CpUtils.getMethod(result, "main");
+
+        // branch exists...
+        CpUtils.assertInstExists(CondBranchInstruction.class, m, result);
+        // ... but no instructions in then‐label besides a goto
+        var assigns = CpUtils.getInstructions(AssignInstruction.class, m);
+        assertTrue("No assign inside empty‐then", assigns.isEmpty());
+    }
+
+    @Test
+    public void emptyElseBlock() {
+        var result = getOllirResult("extraIfs/IfEmptyElse.jmm");
+        var m = CpUtils.getMethod(result, "main");
+
+        // branch exists...
+        CpUtils.assertInstExists(CondBranchInstruction.class, m, result);
+        // ... but no instructions in else‐fallthrough
+        var calls = CpUtils.getInstructions(CallInstruction.class, m);
+        assertTrue("No calls inside empty‐else", calls.isEmpty());
+    }
+
+    @Test
+    public void nestedIfs() {
+        var result = getOllirResult("extraIfs/NestedIf.jmm");
+        var m = CpUtils.getMethod(result, "foo");
+
+        // outer and inner both produce branches
+        var branches = CpUtils.getInstructions(CondBranchInstruction.class, m);
+        CpUtils.assertTrue("Expected >=2 branches", branches.size() >= 2, result);
+
+        // ensure there are two distinct then‐labels
+        var labels = branches.stream()
+                .map(b -> ((CondBranchInstruction)b).getLabel())
+                .collect(Collectors.toSet());
+        assertTrue("Nested should have distinct then‐labels", labels.size() >= 2);
+    }
+
+    @Test
+    public void complexConditionIf() {
+        var result = getOllirResult("extraIfs/ComplexConditionIf.jmm");
+        var m = CpUtils.getMethod(result, "main");
+
+        // && should be lowered with two branches at least
+        var andBranches = CpUtils.getInstructions(CondBranchInstruction.class, m).size();
+        assertTrue("Complex cond needs at least 2 cond‐branches", andBranches >= 2);
+    }
+
+    @Test
+    public void ifInsideWhile() {
+        var result = getOllirResult("extraIfs/IfInsideWhile.jmm");
+        var m = CpUtils.getMethod(result, "loopTest");
+
+        // should see one branch for while, one for inner if
+        var branches = CpUtils.getInstructions(CondBranchInstruction.class, m).size();
+        assertTrue("Expected both while‐ and if‐branches", branches >= 2);
+    }
+
+    @Test
+    public void returnInIf() {
+        var result = getOllirResult("extraIfs/ReturnInIf.jmm");
+        var m = CpUtils.getMethod(result, "choose");
+
+        // both branches end in ret → two return instructions total
+        var rets = CpUtils.getInstructions(ReturnInstruction.class, m).size();
+        assertEquals("Two returns, one per branch", 2, rets);
+    }
 
 
 }

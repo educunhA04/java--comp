@@ -1,0 +1,12 @@
+import io;
+
+IfEmptyElse {
+    public static main(String[] args) {
+        int y;
+        y = 42;
+        if (y < 100) {
+            io.print(y);
+        } else {
+        }
+    }
+}
