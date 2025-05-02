@@ -37,6 +37,8 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(TRUE_EXPR.getNodeName(), this::visitTrueExpr);
         addVisit(FALSE_EXPR.getNodeName(), this::visitFalseExpr);
 
+        addVisit(Kind.UNARY_EXPR.getNodeName(), this::visitUnaryExpr);
+
         // Variables
         addVisit(IDENTIFIER_EXPR.getNodeName(), this::visitIdentifier);
         addVisit(THIS_EXPR      .getNodeName(), this::visitThis);
@@ -374,5 +376,21 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
     private String generateTempVar() {
         return "t" + (tempVarCounter++);
+    }
+
+    private OllirExprResult visitUnaryExpr(JmmNode node, Void unused) {
+        // Compute the inner expression first
+        OllirExprResult inner = visit(node.getChildren().get(0));
+
+        // Emit: tmp.bool :=.bool !.bool innerCode;
+        String tmp = generateTempVar();
+        StringBuilder code = new StringBuilder();
+        code.append(inner.getComputation());
+        code.append(tmp)
+                .append(".bool :=.bool !.bool ")
+                .append(inner.getCode())
+                .append(";\n");
+
+        return new OllirExprResult(code.toString(), tmp + ".bool");
     }
 }
