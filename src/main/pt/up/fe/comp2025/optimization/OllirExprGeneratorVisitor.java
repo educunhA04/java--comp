@@ -119,10 +119,21 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     protected OllirExprResult visitVarRef(JmmNode node, Void unused) {
-        // qualified field access: e.g. `qual.f`
+        // qualified field access: e.g. `qual.f` or `qual.length`
         OllirExprResult qual = visit(node.getChildren().get(0));
-        String fieldName    = node.get("name");
+        String fieldName = node.get("name");
 
+        // ---- special case: array length ----
+        if (fieldName.equals("length")) {
+            String tmp = generateTempVar();
+            StringBuilder code = new StringBuilder();
+            code.append(qual.getComputation())
+                    .append(tmp).append(".i32 :=.i32 arraylength(")
+                    .append(qual.getCode()).append(").i32;\n");
+            return new OllirExprResult(code.toString(), tmp + ".i32");
+        }
+
+        // all other qualified fields fall through to getfield
         Type t      = getVariableType(fieldName);
         String suffix = ollirTypes.toOllirType(t);
         String base   = suffix.substring(1);
