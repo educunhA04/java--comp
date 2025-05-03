@@ -26,32 +26,40 @@ public class OptUtils {
      * Converts a Type object to its OLLIR representation suffix.
      */
     public String toOllirType(Type type) {
-        if (type == null) {
+        if (type == null) return ".V"; // Default to void if type is null
+
+        String typeName = type.getName();
+        boolean isArray = type.isArray();
+
+        // Handle primitive types
+        if (typeName.equals("int")) {
+            return isArray ? ".array.i32" : ".i32";
+        }
+        if (typeName.equals("boolean")) {
+            return isArray ? ".array.bool" : ".bool";
+        }
+        if (typeName.equals("void")) {
             return ".V";
         }
 
-        StringBuilder sb = new StringBuilder();
-        if (type.isArray()) {
-            sb.append(".array");
+        // Handle array of classes
+        if (isArray) {
+            return ".array." + typeName;
         }
 
-        switch (type.getName()) {
-            case "int":
-                sb.append(".i32");
-                break;
-            case "boolean":
-                sb.append(".bool");
-                break;
-            case "void":
-                sb.append(".V");
-                break;
-            case "undefined":
-                sb.append(".undefined");
-                break;
-            default:
-                sb.append(".").append(type.getName());
+        // Handle array type notation in name (e.g., "int[]")
+        if (typeName.endsWith("[]")) {
+            String baseName = typeName.substring(0, typeName.length() - 2);
+            if (baseName.equals("int")) {
+                return ".array.i32";
+            }
+            if (baseName.equals("boolean")) {
+                return ".array.bool";
+            }
+            return ".array." + baseName;
         }
 
-        return sb.toString();
+        // Handle class types
+        return "." + typeName;
     }
 }
