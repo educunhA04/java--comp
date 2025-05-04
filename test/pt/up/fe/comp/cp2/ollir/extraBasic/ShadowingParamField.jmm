@@ -1,0 +1,11 @@
+import Quicksort;
+
+class ShadowTest extends Quicksort {
+    int x;
+
+    public int foo(int x) {
+        return x;
+    }
+
+    public static void main(String[] args) { }
+}

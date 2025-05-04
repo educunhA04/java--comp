@@ -11,10 +11,14 @@ import static pt.up.fe.comp2025.ast.Kind.*;
 
 public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
 
-    private JmmNode copy(JmmNode jmmNode) {
-        JmmNodeImpl new_node = new JmmNodeImpl(jmmNode.getHierarchy());
-        for (String attribute : jmmNode.getAttributes()) {
-            new_node.put(attribute, jmmNode.get(attribute));
+    private JmmNode copyNode(JmmNode node) {
+        JmmNodeImpl new_node = new JmmNodeImpl(node.getHierarchy());
+
+        for (String attr : node.getAttributes()) {
+            new_node.put(attr, node.get(attr));
+        }
+        for (JmmNode child : node.getChildren()) {
+            new_node.add(copyNode(child));
         }
         return (JmmNode) new_node;
     }
@@ -41,7 +45,7 @@ public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
         if(!nodeVarMap.containsKey(varName)) {
             return "";
         }
-        JmmNode node = copy(nodeVarMap.get(varName));
+        JmmNode node = copyNode(nodeVarMap.get(varName));
         jmmNode.replace(node);
         return node.get("value");
     }
@@ -49,12 +53,12 @@ public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
     private String visitAssign(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
         System.out.println(nodeVarMap);
         String varName = jmmNode.get("name");
-
         visit(jmmNode.getChild(0), nodeVarMap);
         JmmNode child = jmmNode.getChild(0);
 
+
         if (child.getKind().equals(INTEGER_LITERAL.getNodeName())) {
-            nodeVarMap.put(varName, copy(child));
+            nodeVarMap.put(varName, copyNode(child));
         }
         else {
             nodeVarMap.remove(varName);
@@ -73,9 +77,9 @@ public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
         return jmmNode.get("value");
     }
 
+
     private String visitBinary(JmmNode jmmNode, HashMap<String, JmmNode> nodeVarMap) {
         String op = jmmNode.get("op");
-
 
         if (op.equals("<") || op.equals("&&")) {
             return "";
@@ -83,31 +87,33 @@ public class ASToptim extends AJmmVisitor<HashMap<String, JmmNode>, String> {
 
         String left = visit(jmmNode.getChild(0), nodeVarMap);
         String right = visit(jmmNode.getChild(1), nodeVarMap);
-
         JmmNode leftChild = jmmNode.getChild(0);
-        JmmNode rightChild = jmmNode.getChild(1);
 
-        String result = "";
+        if (left == null || right == null || left.isEmpty() || right.isEmpty()) {
+            return "";
+        }
+        try {
+            int l = Integer.parseInt(left);
+            int r = Integer.parseInt(right);
+            int result;
 
-        switch (op) {
-            case "+":
-                result = String.valueOf(Integer.parseInt(left) + Integer.parseInt(right));
-                break;
-            case "-":
-                result = String.valueOf(Integer.parseInt(left) - Integer.parseInt(right));
-                break;
-            case "*":
-                result = String.valueOf(Integer.parseInt(left) * Integer.parseInt(right));
-                break;
-            case "/":
-                result = String.valueOf(Integer.parseInt(left) / Integer.parseInt(right));
-                break;
+            switch (op) {
+                case "+": result = l + r; break;
+                case "-": result = l - r; break;
+                case "*": result = l * r; break;
+                case "/": result = l / r; break;
+                default: return "";
+            }
+
+            // Replace with single literal node
+            JmmNode optimizedNode = copyNode(leftChild);
+            optimizedNode.put("value", String.valueOf(result));
+            jmmNode.replace(optimizedNode);
+
+            return String.valueOf(result);
+        } catch (NumberFormatException e) {
+            return "";
         }
 
-        jmmNode.removeChild(1);
-        leftChild.put("value", result);
-        jmmNode.replace(leftChild);
-
-        return result;
     }
 }

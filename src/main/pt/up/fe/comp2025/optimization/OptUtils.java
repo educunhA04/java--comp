@@ -3,70 +3,63 @@ package pt.up.fe.comp2025.optimization;
 import pt.up.fe.comp.jmm.analysis.table.Type;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2025.ast.TypeUtils;
-import pt.up.fe.specs.util.collections.AccumulatorMap;
-import pt.up.fe.specs.util.exceptions.NotImplementedException;
-
-import static pt.up.fe.comp2025.ast.Kind.TYPE;
 
 /**
- * Utility methods related to the optimization middle-end.
+ * Utility methods for OLLIR code generation.
  */
 public class OptUtils {
-
-
-    private final AccumulatorMap<String> temporaries;
-
     private final TypeUtils types;
 
     public OptUtils(TypeUtils types) {
         this.types = types;
-        this.temporaries = new AccumulatorMap<>();
     }
 
-
-    public String nextTemp() {
-
-        return nextTemp("tmp");
-    }
-
-    public String nextTemp(String prefix) {
-
-        // Subtract 1 because the base is 1
-        var nextTempNum = temporaries.add(prefix) - 1;
-
-        return prefix + nextTempNum;
-    }
-
-
+    /**
+     * Converts a JMM type to its OLLIR representation suffix.
+     */
     public String toOllirType(JmmNode typeNode) {
-
-        TYPE.checkOrThrow(typeNode);
-
-        return toOllirType(types.convertType(typeNode));
+        Type type = types.convertType(typeNode);
+        return toOllirType(type);
     }
 
+    /**
+     * Converts a Type object to its OLLIR representation suffix.
+     */
     public String toOllirType(Type type) {
-        if (type.isArray()) {
-            if (type.getName().equals("int")) {
-                return ".array.i32";
-            } else {
-                return ".array." + type.getName();
-            }
+        if (type == null) return ".V"; // Default to void if type is null
+
+        String typeName = type.getName();
+        boolean isArray = type.isArray();
+
+        // Handle primitive types
+        if (typeName.equals("int")) {
+            return isArray ? ".array.i32" : ".i32";
+        }
+        if (typeName.equals("boolean")) {
+            return isArray ? ".array.bool" : ".bool";
+        }
+        if (typeName.equals("void")) {
+            return ".V";
         }
 
-        return toOllirType(type.getName());
+        // Handle array of classes
+        if (isArray) {
+            return ".array." + typeName;
+        }
+
+        // Handle array type notation in name (e.g., "int[]")
+        if (typeName.endsWith("[]")) {
+            String baseName = typeName.substring(0, typeName.length() - 2);
+            if (baseName.equals("int")) {
+                return ".array.i32";
+            }
+            if (baseName.equals("boolean")) {
+                return ".array.bool";
+            }
+            return ".array." + baseName;
+        }
+
+        // Handle class types
+        return "." + typeName;
     }
-
-
-    private String toOllirType(String typeName) {
-        return switch (typeName) {
-            case "int" -> ".i32";
-            case "boolean" -> ".bool";
-            case "void" -> ".V";
-            default -> "." + typeName;
-        };
-    }
-
-
-
 }

@@ -1,0 +1,16 @@
+import io;
+
+class NestedIf {
+    public int foo(int a, int b) {
+        // both comparisons use '<'
+        if (a < b) {
+            io.print(a);
+            if (b < 10) {
+                io.print(b);
+            }
+        } else {
+            io.print(0);
+        }
+        return 0;
+    }
+}

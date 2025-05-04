@@ -1,0 +1,5 @@
+class CompileArithmetic {
+    public int foo() {
+        return 20 / 4;
+    }
+}

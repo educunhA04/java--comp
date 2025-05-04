@@ -53,7 +53,7 @@ type
 
 stmt
     : '{' stmt* '}'                         #BlockStmt
-    | 'if' '(' expr ')' stmt ('else' stmt)? #IfStmt
+    | 'if' '(' expr ')' stmt ('else' (stmt | ))? #IfStmt
     | 'while' '(' expr ')' stmt             #WhileStmt
     | expr ';'                              #ExprStmt
     | name=ID '=' expr ';'                  #AssignStmt

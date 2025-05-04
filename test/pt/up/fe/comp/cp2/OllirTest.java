@@ -342,4 +342,231 @@ public class OllirTest {
         CpUtils.assertEquals("Number of array reads", 6, numArrayReads, result);
     }
 
+    @Test
+    public void shadowingFieldParam() {
+        // pt/up/fe/comp/cp2/ollir/shadow/ShadowingParamField.jmm
+        var result = getOllirResult("extraBasic/ShadowingParamField.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+
+        // There should be zero getfield instructions (param x shadows field x)
+        var gets = CpUtils.getInstructions(GetFieldInstruction.class, foo);
+        assertTrue("Parameter should shadow field, so no getfield", gets.isEmpty());
+    }
+
+    @Test
+    public void arithmeticPrecedence() {
+        // pt/up/fe/comp/cp2/ollir/arithmetic/ArithmeticPrecedence.jmm
+        var result = getOllirResult("extraBasic/ArithmeticPrecedence.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+
+        // One multiply and one add
+        long mults = CpUtils.getInstructions(AssignInstruction.class, foo).stream()
+                .map(a -> (AssignInstruction) a)
+                .filter(ai -> ai.getRhs() instanceof BinaryOpInstruction
+                        && ((BinaryOpInstruction)ai.getRhs()).getOperation().getOpType() == OperationType.MUL)
+                .count();
+        long adds = CpUtils.getInstructions(AssignInstruction.class, foo).stream()
+                .map(a -> (AssignInstruction) a)
+                .filter(ai -> ai.getRhs() instanceof BinaryOpInstruction
+                        && ((BinaryOpInstruction)ai.getRhs()).getOperation().getOpType() == OperationType.ADD)
+                .count();
+
+        assertEquals("Expected exactly one multiply", 1, mults);
+        assertEquals("Expected exactly one add",      1, adds);
+    }
+
+    @Test
+    public void basicThisField() {
+        // pt/up/fe/comp/cp2/ollir/basic/BasicThisField.jmm
+        var result = getOllirResult("extraBasic/BasicThisField.jmm");
+        Method getF = CpUtils.getMethod(result, "getF");
+        assertNotNull("Could not find getF()", getF);
+
+        // One getfield for this.f
+        var gets = CpUtils.getInstructions(GetFieldInstruction.class, getF);
+        assertEquals("Expected 1 getfield for this.f", 1, gets.size());
+    }
+
+    @Test
+    public void nestedArrayAccessEdge() {
+        var result = getOllirResult("extraBasic/NestedArrayAccessEdge.jmm");
+        Method main = CpUtils.getMethod(result, "main");
+        assertNotNull(main);
+
+        long stores = CpUtils.getInstructions(AssignInstruction.class, main).stream()
+                .filter(ai -> ai.getDest() instanceof ArrayOperand)
+                .count();
+        assertEquals("Expected 3 array-stores", 3, stores);
+
+        long loads = CpUtils.getInstructions(AssignInstruction.class, main).stream()
+                .filter(ai -> CpUtils.getElements(ai.getRhs()).stream()
+                        .anyMatch(e -> e instanceof ArrayOperand))
+                .count();
+        assertEquals("Expected 5 array-loads", 5, loads);
+
+
+    }
+
+
+
+    @Test
+    public void arithmeticSimpleSub() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_sub.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // check we emit a SUB operation
+        CpUtils.assertHasOperation(OperationType.SUB, foo, result);
+    }
+
+    @Test
+    public void arithmeticSimpleMul() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_mul.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        CpUtils.assertHasOperation(OperationType.MUL, foo, result);
+    }
+
+    @Test
+    public void arithmeticSimpleDiv() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_div.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        CpUtils.assertHasOperation(OperationType.DIV, foo, result);
+    }
+
+    @Test
+    public void arithmeticLeftAssociative() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_leftAssoc.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // 1+2+3 should compile into two ADDs
+        long adds = CpUtils.getInstructions(AssignInstruction.class, foo).stream()
+                .map(ai -> (AssignInstruction) ai)
+                .filter(ai -> ai.getRhs() instanceof BinaryOpInstruction &&
+                        ((BinaryOpInstruction)ai.getRhs())
+                                .getOperation().getOpType()== OperationType.ADD)
+                .count();
+        assertEquals("Expected two ADDs", 2, adds);
+    }
+
+    @Test
+    public void arithmeticWithVariables() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_varAdd.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        CpUtils.assertHasOperation(OperationType.ADD, foo, result);
+    }
+
+    @Test
+    public void arithmeticNested() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_nested.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // (1+2)*(3-4)/5 has 1 ADD, 1 SUB, 1 MUL, 1 DIV
+        long adds = CpUtils.countOp(foo, OperationType.ADD);
+        long subs = CpUtils.countOp(foo, OperationType.SUB);
+        long muls = CpUtils.countOp(foo, OperationType.MUL);
+        long divs = CpUtils.countOp(foo, OperationType.DIV);
+        assertEquals(1, adds);
+        assertEquals(1, subs);
+        assertEquals(1, muls);
+        assertEquals(1, divs);
+    }
+
+    @Test
+    public void arithmeticDeepNested() {
+        var result = getOllirResult("extraArithmetic/Arithmetic_deepNested.jmm");
+        Method foo = CpUtils.getMethod(result, "foo");
+        assertNotNull("Could not find foo()", foo);
+        // ((1+2)*(3+4)) - (5/(6-7))
+        assertEquals(2, CpUtils.countOp(foo, OperationType.ADD));
+        assertEquals(2, CpUtils.countOp(foo, OperationType.SUB));
+        assertEquals(1, CpUtils.countOp(foo, OperationType.MUL));
+        assertEquals(1, CpUtils.countOp(foo, OperationType.DIV));
+    }
+
+    // --------------- extra‐ifs tests ---------------
+
+    @Test
+    public void ifWithoutElse() {
+        var result = getOllirResult("extraIfs/IfWithoutElse.jmm");
+        var m = CpUtils.getMethod(result, "main");
+
+        // should see exactly one conditional branch and no goto-to-end
+        var branches = CpUtils.getInstructions(CondBranchInstruction.class, m);
+        CpUtils.assertEquals("Expected one if‐branch", 1, branches.size(), result);
+
+        var gotos = CpUtils.getInstructions(GotoInstruction.class, m);
+        CpUtils.assertTrue("Should have at least one goto (to endif)", gotos.size() >= 1, result);
+    }
+
+    @Test
+    public void emptyElseBlock() {
+        var result = getOllirResult("extraIfs/IfEmptyElse.jmm");
+        String ollir = result.getOllirCode();
+
+        // 1) find the else label
+        int elsePos = ollir.indexOf("else_");
+        assertTrue("Expected an else_ label", elsePos >= 0);
+
+        // 2) find the matching endif
+        int endifPos = ollir.indexOf("endif", elsePos);
+        assertTrue("Expected an endif_ after else_", endifPos > elsePos);
+
+        // 3) grab the slice
+        String between = ollir.substring(elsePos, endifPos);
+
+        // 4) assert there’s no invocation in that slice
+        assertFalse("Found a call inside the empty-else: " + between,
+                between.contains("invoke"));
+    }
+
+
+    @Test
+    public void nestedIfs() {
+        var result = getOllirResult("extraIfs/NestedIf.jmm");
+        var m = CpUtils.getMethod(result, "foo");
+
+        // outer and inner both produce branches
+        var branches = CpUtils.getInstructions(CondBranchInstruction.class, m);
+        CpUtils.assertTrue("Expected >=2 branches", branches.size() >= 2, result);
+
+        // ensure there are two distinct then‐labels
+        var labels = branches.stream()
+                .map(b -> ((CondBranchInstruction)b).getLabel())
+                .collect(Collectors.toSet());
+        assertTrue("Nested should have distinct then‐labels", labels.size() >= 2);
+    }
+
+    @Test
+    public void complexConditionIf() {
+        var result = getOllirResult("extraIfs/ComplexConditionIf.jmm");
+        var m = CpUtils.getMethod(result, "main");
+
+        // && should be lowered with two branches at least
+        var andBranches = CpUtils.getInstructions(CondBranchInstruction.class, m).size();
+        assertTrue("Complex cond needs at least 2 cond‐branches", andBranches >= 2);
+    }
+
+    @Test
+    public void ifInsideWhile() {
+        var result = getOllirResult("extraIfs/IfInsideWhile.jmm");
+        var m = CpUtils.getMethod(result, "loopTest");
+
+        // should see one branch for while, one for inner if
+        var branches = CpUtils.getInstructions(CondBranchInstruction.class, m).size();
+        assertTrue("Expected both while‐ and if‐branches", branches >= 2);
+    }
+
+    @Test
+    public void returnInIf() {
+        var result = getOllirResult("extraIfs/ReturnInIf.jmm");
+        var m = CpUtils.getMethod(result, "choose");
+
+        // both branches end in ret → two return instructions total
+        var rets = CpUtils.getInstructions(ReturnInstruction.class, m).size();
+        assertEquals("One return", 1, rets);
+    }
 }

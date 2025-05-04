@@ -1,0 +1,16 @@
+
+import io;
+
+class IfInsideWhile {
+    public int loopTest(int n) {
+        while (true) {
+            if (n < 1) {
+                io.print(n);
+            }
+            else {
+                n = n - 1;
+            }
+        }
+        return n;
+    }
+}

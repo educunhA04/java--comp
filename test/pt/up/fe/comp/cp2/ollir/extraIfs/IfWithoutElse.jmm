@@ -1,0 +1,12 @@
+import io;
+
+class IfWithoutElse {
+    public static void main(String[] args) {
+        int x;
+        x = 1;
+        // flipped `x > 0` into `0 < x`
+        if (0 < x) {
+            io.print(x);
+        }
+    }
+}

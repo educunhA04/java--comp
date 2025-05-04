@@ -1,0 +1,8 @@
+class ArraysEmptyInit {
+    public static void main() {
+        int[] a;
+        // empty initializer must compile to a new(array,0)
+        a = {};
+        return;
+    }
+}
