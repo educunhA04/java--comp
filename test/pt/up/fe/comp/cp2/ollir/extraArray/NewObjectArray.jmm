@@ -1,11 +1,8 @@
 class NewObjectArray {
     public static void main() {
-        // array of the enclosing class
-        NewObjectArray[] arr;
-        // allocate an array of length 1
-        arr = new NewObjectArray[1];
-        // store one newly constructed element
-        arr[0] = new NewObjectArray();
+        int[] arr;
+        arr = new int[1];
+        arr[0] = new int();
         return;
     }
 }

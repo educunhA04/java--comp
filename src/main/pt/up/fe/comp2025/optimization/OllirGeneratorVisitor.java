@@ -31,6 +31,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         buildVisitor();
     }
 
+    // In OllirGeneratorVisitor.java
     @Override
     protected void buildVisitor() {
         addVisit(VAR_DECL.getNodeName(), this::visitVarDecl);
@@ -45,11 +46,33 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(BLOCK_STMT.getNodeName(), this::visitBlockStmt);
         addVisit(IF_STMT.getNodeName(), this::visitIf);
         addVisit(WHILE_STMT.getNodeName(), this::visitWhile);
+
+        // ——————————————————————————————————————————————————————————————————————————
+        // Ignore these grammar‐only nodes so they don’t hit the default “unhandled” case
+        addVisit("IntType",           (node, u) -> "");
+        addVisit("BooleanType",       (node, u) -> "");
+        addVisit("VoidType",          (node, u) -> "");
+        addVisit("IntArrayType",      (node, u) -> "");
+        addVisit("ObjectArrayType",   (node, u) -> "");
+        addVisit("VarargType",        (node, u) -> "");
+        addVisit("paramList",         (node, u) -> "");
+        addVisit("NormalParamDecl",   (node, u) -> "");
+        addVisit("VarargsParamDecl",  (node, u) -> "");
+        // ——————————————————————————————————————————————————————————————————————————
+
         setDefaultVisit((node, unused) -> {
-            System.err.println("UNHANDLED STMT NODE: " + node.getKind());
-            return "";
+            switch (node.getKind()) {
+                case "IntType": case "BooleanType": case "VoidType":
+                case "IntArrayType": case "ObjectArrayType": case "VarargType":
+                case "paramList": case "NormalParamDecl": case "VarargsParamDecl":
+                    return "";
+                default:
+                    System.err.println("UNHANDLED NODE: " + node.getKind());
+                    return "";
+            }
         });
     }
+
 
     private String safeVisitStmt(JmmNode node) {
         return (node == null) ? "" : visit(node);
