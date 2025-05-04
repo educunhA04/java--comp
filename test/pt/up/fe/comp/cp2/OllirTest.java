@@ -391,26 +391,25 @@ public class OllirTest {
 
     @Test
     public void nestedArrayAccessEdge() {
-        // pt/up/fe/comp/cp2/ollir/arrays/NestedArrayAccessEdge.jmm
         var result = getOllirResult("extraBasic/NestedArrayAccessEdge.jmm");
         Method main = CpUtils.getMethod(result, "main");
-        assertNotNull("Could not find main()", main);
+        assertNotNull(main);
 
-        // Count arraystore instructions
         long stores = CpUtils.getInstructions(AssignInstruction.class, main).stream()
-                .map(ai -> (AssignInstruction) ai)
                 .filter(ai -> ai.getDest() instanceof ArrayOperand)
                 .count();
-        assertEquals("Expected 4 arraystores", 4, stores);
+        assertEquals("Expected 3 array-stores", 3, stores);
 
-        // Count array‐load (AssignInstruction whose RHS is ArrayOperand load)
         long loads = CpUtils.getInstructions(AssignInstruction.class, main).stream()
-                .map(ai -> (AssignInstruction) ai)
                 .filter(ai -> CpUtils.getElements(ai.getRhs()).stream()
                         .anyMatch(e -> e instanceof ArrayOperand))
                 .count();
-        assertTrue("Expected at least 3 array‐loads", loads >= 3);
+        assertEquals("Expected 5 array-loads", 5, loads);
+
+
     }
+
+
 
     @Test
     public void arithmeticSimpleSub() {
@@ -570,6 +569,58 @@ public class OllirTest {
         var rets = CpUtils.getInstructions(ReturnInstruction.class, m).size();
         assertEquals("One return", 1, rets);
     }
+
+    @Test
+    public void arraysEmptyInit() {
+        var result = getOllirResult("extraArray/ArraysEmptyInit.jmm");
+        var method = CpUtils.getMethod(result, "main");
+
+        // should only see one 'new' for the zero‐length initializer, no length calls
+        var calls = CpUtils.getInstructions(CallInstruction.class, method);
+        CpUtils.assertEquals("Number of calls", 1, calls.size(), result);
+
+        var newCalls = CpUtils.getInstructions(NewInstruction.class, method);
+        CpUtils.assertEquals("Number of 'new' calls", 1, newCalls.size(), result);
+
+        var lengthCalls = CpUtils.getInstructions(ArrayLengthInstruction.class, method);
+        CpUtils.assertEquals("Number of 'arraylength' calls", 0, lengthCalls.size(), result);
+
+        // no individual element‐stores either
+        long stores = CpUtils.getInstructions(AssignInstruction.class, method).stream()
+                .filter(ai -> ai.getDest() instanceof ArrayOperand)
+                .count();
+        CpUtils.assertEquals("Number of array stores", 0, stores, result);
+    }
+
+    @Test
+    public void arraysLengthUsage() {
+        var result = getOllirResult("extraArray/ArrayLengthUsage.jmm");
+        var method = CpUtils.getMethod(result, "main");
+
+        // one array‐new for the literal size, one arraylength, and one array‐new for dynamic size
+        var newCalls = CpUtils.getInstructions(NewInstruction.class, method);
+        CpUtils.assertEquals("Number of 'new' calls", 2, newCalls.size(), result);
+
+        var lengthCalls = CpUtils.getInstructions(ArrayLengthInstruction.class, method);
+        CpUtils.assertEquals("Number of 'arraylength' calls", 1, lengthCalls.size(), result);
+    }
+
+    @Test
+    public void objectArrayCreation() {
+        var result = getOllirResult("extraArray/NewObjectArray.jmm");
+        var method = CpUtils.getMethod(result, "main");
+
+        // one 'new' for the object array, one 'new' for the single element
+        var newCalls = CpUtils.getInstructions(NewInstruction.class, method);
+        CpUtils.assertTrue("Expected at least two new instructions", newCalls.size() >= 2, result);
+
+        // one element‐store into the array
+        long stores = CpUtils.getInstructions(AssignInstruction.class, method).stream()
+                .filter(ai -> ai.getDest() instanceof ArrayOperand)
+                .count();
+        CpUtils.assertEquals("Number of array element stores", 1, stores, result);
+    }
+
 
 
 }

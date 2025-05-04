@@ -1,13 +1,13 @@
-import io;
-
 class NestedArrayAccessEdge {
     public static void main(String[] args) {
         int[] a;
-        // create array of length 3
-        a = new int[3];
-        // store into a[1]
-        a[1] = 7;
-        // then load it again
-        io.print(a[1]);
+        a = new int[5];
+        // initialize a[1] and a[2]
+        a[1] = 3;
+        a[2] = 4;
+        // nested store: a[ a[1] ] = a[ a[2] ]
+        a[a[1]] = a[a[2]];
+        // nested load in the print
+        io.print(a[a[1]]);
     }
 }

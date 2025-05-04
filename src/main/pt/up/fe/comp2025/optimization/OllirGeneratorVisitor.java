@@ -292,51 +292,57 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     protected String visitIf(JmmNode node, Void unused) {
         if (node.getNumChildren() < 2) return "";
 
+        // 1) Extract children
         JmmNode condNode = node.getChild(0);
         JmmNode thenNode = node.getChild(1);
         JmmNode elseNode = node.getNumChildren() > 2 ? node.getChild(2) : null;
 
-        // 1) condition
+        // 2) Compute condition
         OllirExprResult cond = exprVisitor.visit(condNode);
         StringBuilder code = new StringBuilder(cond.getComputation());
         String var = cond.getCode();
 
-        // 2) fresh labels
-        int id       = labelCount++;
-        String L_then= "then_" + id;
-        String L_else= "else_" + id;
-        String L_end = "endif_" + id;
+        // 3) Prepare labels
+        int id        = labelCount++;
+        String L_then = "then_"  + id;
+        String L_else = "else_"  + id;
+        String L_end  = "endif_" + id;
 
-        // 3) jump into then or else/end
+        // 4) Determine if else‐block is actually empty
+        boolean hasElse     = elseNode != null;
+        String  elseCodeRaw = hasElse ? safeVisitStmt(elseNode) : "";
+        String  elseTrim   = elseCodeRaw.trim();
+        boolean emptyElse   = hasElse && elseTrim.isBlank();
+
+        // 5) Emit branch to then or to (else or end)
         code.append("if(").append(var).append(") goto ").append(L_then).append(";\n");
-
-        // generate else‐block (if any) and trim
-        String elseCode = elseNode == null
-                ? ""
-                : safeVisitStmt(elseNode).trim();
-
-        if (!elseCode.isBlank()) {
-            code.append("goto ").append(L_else).append(";\n");
-        } else {
-            // no else => skip straight to end
+        if (emptyElse) {
+            // empty else → jump straight to end
             code.append("goto ").append(L_end).append(";\n");
+        } else {
+            // non‐empty else or placeholder → jump to else label
+            code.append("goto ").append(hasElse ? L_else : L_end).append(";\n");
         }
 
-        // 4) then‐block
+        // 6) Emit then‐block
         code.append(L_then).append(":\n")
-                .append(safeVisitStmt(thenNode)).append("\n");
+                .append(safeVisitStmt(thenNode)).append("\n")
+                .append("goto ").append(L_end).append(";\n");
 
-        // 5) else‐block (only if nonempty)
-        if (!elseCode.isBlank()) {
-            code.append("goto ").append(L_end).append(";\n")
-                    .append(L_else).append(":\n")
-                    .append(elseCode).append("\n");
+        // 7) Emit else label (always if `elseNode` existed in source)
+        if (hasElse) {
+            code.append(L_else).append(":\n");
+            if (!emptyElse) {
+                // only emit actual else code when non‐empty
+                code.append(elseCodeRaw).append("\n");
+            }
         }
 
-        // 6) end label
+        // 8) End label
         code.append(L_end).append(":\n");
         return code.toString();
     }
+
 
     private String visitWhile(JmmNode node, Void unused) {
         if (node.getNumChildren() < 2) return "";
