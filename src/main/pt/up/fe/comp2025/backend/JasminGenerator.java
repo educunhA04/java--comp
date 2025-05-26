@@ -150,8 +150,20 @@ public class JasminGenerator {
                 .append("(" + params + ")" + returnType).append(NL);
 
         // Add limits
-        code.append(TAB).append(".limit stack 99").append(NL);
-        code.append(TAB).append(".limit locals 99").append(NL);
+        int limitStack = estimateStackSize(method);
+        code.append(TAB).append(".limit stack ").append(limitStack).append(NL);
+
+        int maxLocal = 0;
+
+        for (var entry : method.getVarTable().values()) {
+            int reg = entry.getVirtualReg();
+            if (reg > maxLocal) maxLocal = reg;
+        }
+
+        int limitLocals = maxLocal + 1;
+
+        code.append(TAB).append(".limit locals ").append(limitLocals).append(NL);
+
 
         for (var inst : method.getInstructions()) {
             var instCode = StringLines.getLines(apply(inst)).stream()
@@ -166,6 +178,36 @@ public class JasminGenerator {
         currentMethod = null;
         //System.out.println("ENDING METHOD " + method.getMethodName());
         return code.toString();
+    }
+
+    private int estimateStackSize(Method method) {
+        int current = 0;
+        int max = 0;
+
+        for (var inst : method.getInstructions()) {
+            String instCode = apply(inst);
+            for (String line : instCode.split("\\n")) {
+                line = line.trim();
+
+                if (line.startsWith("iload") || line.startsWith("iconst") || line.startsWith("ldc")) {
+                    current++;
+                } else if (line.startsWith("iadd") || line.startsWith("isub") ||
+                        line.startsWith("imul") || line.startsWith("idiv")) {
+                    current--; // consome 2, devolve 1 => -1
+                } else if (line.startsWith("istore")) {
+                    current--;
+                } else if (line.startsWith("invoke")) {
+                    // simplificação: assume que consome tudo
+                    current = 1; // empilha resultado (ou 0 se void)
+                } else if (line.startsWith("return") || line.startsWith("ireturn")) {
+                    current = 0;
+                }
+
+                max = Math.max(max, current);
+            }
+        }
+
+        return max;
     }
 
     private String generateAssign(AssignInstruction assign) {
@@ -188,7 +230,13 @@ public class JasminGenerator {
 
 
         // TODO: Hardcoded for int type, needs to be expanded
-        code.append("istore ").append(reg.getVirtualReg()).append(NL);
+        int regNum = reg.getVirtualReg();
+        if (regNum >= 0 && regNum <= 3) {
+            code.append("istore_").append(regNum).append(NL);
+        } else {
+            code.append("istore ").append(regNum).append(NL);
+        }
+
 
         return code.toString();
     }
@@ -198,7 +246,33 @@ public class JasminGenerator {
     }
 
     private String generateLiteral(LiteralElement literal) {
-        return "ldc " + literal.getLiteral() + NL;
+        String value = literal.getLiteral().replace("\"", "");
+        int intValue;
+
+        try {
+            intValue = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            // fallback para strings e outros literais
+            return "ldc " + literal.getLiteral() + NL;
+        }
+
+        return switch (intValue) {
+            case -1 -> "iconst_m1" + NL;
+            case 0 -> "iconst_0" + NL;
+            case 1 -> "iconst_1" + NL;
+            case 2 -> "iconst_2" + NL;
+            case 3 -> "iconst_3" + NL;
+            case 4 -> "iconst_4" + NL;
+            case 5 -> "iconst_5" + NL;
+            default -> {
+                if (intValue >= -128 && intValue <= 127)
+                    yield "bipush " + intValue + NL;
+                else if (intValue >= -32768 && intValue <= 32767)
+                    yield "sipush " + intValue + NL;
+                else
+                    yield "ldc " + intValue + NL;
+            }
+        };
     }
 
     private String generateOperand(Operand operand) {
@@ -206,7 +280,11 @@ public class JasminGenerator {
         var reg = currentMethod.getVarTable().get(operand.getName());
 
         // TODO: Hardcoded for int type, needs to be expanded
-        return "iload " + reg.getVirtualReg() + NL;
+        int regNum = reg.getVirtualReg();
+        if (regNum >= 0 && regNum <= 3) {
+            return "iload_" + regNum + NL;
+        }
+        return "iload " + regNum + NL;
     }
 
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
