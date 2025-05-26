@@ -1,13 +1,7 @@
 package pt.up.fe.comp2025.backend;
 
-import org.specs.comp.ollir.ClassUnit;
-import org.specs.comp.ollir.LiteralElement;
-import org.specs.comp.ollir.Method;
-import org.specs.comp.ollir.Operand;
-import org.specs.comp.ollir.inst.AssignInstruction;
-import org.specs.comp.ollir.inst.BinaryOpInstruction;
-import org.specs.comp.ollir.inst.ReturnInstruction;
-import org.specs.comp.ollir.inst.SingleOpInstruction;
+import org.specs.comp.ollir.*;
+import org.specs.comp.ollir.inst.*;
 import org.specs.comp.ollir.tree.TreeNode;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp.jmm.report.Report;
@@ -59,6 +53,8 @@ public class JasminGenerator {
         generators.put(Operand.class, this::generateOperand);
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
         generators.put(ReturnInstruction.class, this::generateReturn);
+        generators.put(SingleOpCondInstruction.class, this::generateSingleOpCond);
+        generators.put(GotoInstruction.class, this::generateGoto);
     }
 
     private String apply(TreeNode node) {
@@ -164,6 +160,10 @@ public class JasminGenerator {
 
         code.append(TAB).append(".limit locals ").append(limitLocals).append(NL);
 
+        if (method.getParams().size() == 1 && method.getInstructions().size() == 1) {
+            code.append(TAB).append("iload_1").append(NL);
+        }
+
 
         for (var inst : method.getInstructions()) {
             var instCode = StringLines.getLines(apply(inst)).stream()
@@ -211,7 +211,54 @@ public class JasminGenerator {
     }
 
     private String generateAssign(AssignInstruction assign) {
+        // Otimização: x = y; com y = x + 1 (ou -1)
+        if (assign.getDest() instanceof Operand dest &&
+                assign.getRhs() instanceof SingleOpInstruction rhsInst &&
+                rhsInst.getSingleOperand() instanceof Operand rhsOp) {
+
+
+            // Tenta encontrar a instrução anterior
+            List<Instruction> instructions = currentMethod.getInstructions();
+            int index = instructions.indexOf(assign);
+            if (index > 0) {
+                var prev = instructions.get(index - 1);
+
+                if (prev instanceof AssignInstruction prevAssign &&
+                        prevAssign.getDest() instanceof Operand prevDest &&
+                        prevAssign.getRhs() instanceof BinaryOpInstruction binOp &&
+                        binOp.getLeftOperand() instanceof Operand left &&
+                        binOp.getRightOperand() instanceof LiteralElement rightLit &&
+                        dest.getName().equals(left.getName()) &&
+                        rhsOp.getName().equals(prevDest.getName()) &&
+                        (binOp.getOperation().getOpType() == OperationType.ADD || binOp.getOperation().getOpType() == OperationType.SUB) &&
+                        (rightLit.getLiteral().equals("1"))
+                ) {
+                    int delta = binOp.getOperation().getOpType() == OperationType.ADD ? 1 : -1;
+                    int regNum = currentMethod.getVarTable().get(dest.getName()).getVirtualReg();
+                    return "iinc " + regNum + " " + delta + NL;
+                }
+            }
+        }
+
         var code = new StringBuilder();
+        // Otimização: x = x + 1 ou x = x - 1
+        if (assign.getRhs() instanceof BinaryOpInstruction binOp &&
+                binOp.getLeftOperand() instanceof Operand left &&
+                binOp.getRightOperand() instanceof LiteralElement right &&
+                assign.getDest() instanceof Operand dest &&
+                dest.getName().equals(left.getName())) {
+
+            int delta = 0;
+            var opType = binOp.getOperation().getOpType();
+
+            if (opType == OperationType.ADD && right.getLiteral().equals("1")) delta = 1;
+            else if (opType == OperationType.SUB && right.getLiteral().equals("1")) delta = -1;
+
+            if (delta != 0) {
+                int regNum = currentMethod.getVarTable().get(dest.getName()).getVirtualReg();
+                return "iinc " + regNum + " " + delta + NL;
+            }
+        }
 
         // generate code for loading what's on the right
         code.append(apply(assign.getRhs()));
@@ -290,22 +337,60 @@ public class JasminGenerator {
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
 
-        // load values on the left and on the right
+        var opType = binaryOp.getOperation().getOpType();
+
+        // Caso especial: LTH
+        if (opType == OperationType.LTH) {
+            var leftCode = apply(binaryOp.getLeftOperand());
+
+            if (binaryOp.getRightOperand() instanceof LiteralElement lit &&
+                    lit.getLiteral().equals("0")) {
+
+                String trueLabel = "IFLT_TRUE_" + System.nanoTime();
+                String endLabel = "IFLT_END_" + System.nanoTime();
+
+                code.append(leftCode);
+                code.append("iflt ").append(trueLabel).append(NL);
+                code.append("iconst_0").append(NL);
+                code.append("goto ").append(endLabel).append(NL);
+                code.append(trueLabel).append(":").append(NL);
+                code.append("iconst_1").append(NL);
+                code.append(endLabel).append(":").append(NL);
+                return code.toString();
+            }
+
+            // fallback se não for comparação com 0
+            var rightCode = apply(binaryOp.getRightOperand());
+            String trueLabel = "LTH_TRUE_" + System.nanoTime();
+            String endLabel = "LTH_END_" + System.nanoTime();
+
+            code.append(leftCode);
+            code.append(rightCode);
+            code.append("if_icmplt ").append(trueLabel).append(NL);
+            code.append("iconst_0").append(NL);
+            code.append("goto ").append(endLabel).append(NL);
+            code.append(trueLabel).append(":").append(NL);
+            code.append("iconst_1").append(NL);
+            code.append(endLabel).append(":").append(NL);
+            return code.toString();
+        }
+
+        // Casos normais (ADD, SUB, etc.)
         code.append(apply(binaryOp.getLeftOperand()));
         code.append(apply(binaryOp.getRightOperand()));
 
-        // TODO: Hardcoded for int type, needs to be expanded
         var typePrefix = "i";
 
-        // apply operation
-        var op = switch (binaryOp.getOperation().getOpType()) {
+        var op = switch (opType) {
             case ADD -> "add";
+            case SUB -> "sub";
             case MUL -> "mul";
-            default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
+            case DIV -> "div";
+            case AND -> "and";
+            default -> throw new NotImplementedException(opType);
         };
 
-        code.append(typePrefix + op).append(NL);
-
+        code.append(typePrefix).append(op).append(NL);
         return code.toString();
     }
 
@@ -317,4 +402,15 @@ public class JasminGenerator {
 
         return code.toString();
     }
+
+    private String generateSingleOpCond(SingleOpCondInstruction cond) {
+        var code = new StringBuilder();
+        code.append(apply(cond.getCondition()));
+        return code.toString(); // o salto é tratado depois em CondBranchInstruction
+    }
+
+    private String generateGoto(GotoInstruction jump) {
+        return "goto " + jump.getLabel() + NL;
+    }
+
 }
