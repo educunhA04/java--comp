@@ -24,4 +24,35 @@ public class JasminUtils {
                 accessModifier.name().toLowerCase() + " " :
                 "";
     }
+
+    public String getJasminType(Type type) {
+        if (type instanceof BuiltinType builtinType) {
+            switch (builtinType.getKind()) {
+                case INT32:
+                    return "I";
+                case BOOLEAN:
+                    return "Z";
+                case STRING:
+                    return "Ljava/lang/String;";
+                case VOID:
+                    return "V";
+                default:
+                    throw new NotImplementedException(builtinType.getKind());
+            }
+        } else if (type instanceof ClassType classType) {
+            // Converte nome de classe para formato Jasmin
+            return "L" + classType.getName().replace('.', '/') + ";";
+        } else if (type instanceof ArrayType arrayType) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < arrayType.getNumDimensions(); i++) {
+                sb.append("[");
+            }
+            sb.append(getJasminType(arrayType.getElementType()));
+            return sb.toString();
+        } else {
+            throw new NotImplementedException(type.getClass());
+        }
+    }
+
+
 }

@@ -55,6 +55,14 @@ public class JasminGenerator {
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(SingleOpCondInstruction.class, this::generateSingleOpCond);
         generators.put(GotoInstruction.class, this::generateGoto);
+        generators.put(NewInstruction.class, this::generateNew);
+        generators.put(PutFieldInstruction.class, this::generatePutField);
+        generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
+        generators.put(GetFieldInstruction.class, this::generateGetField);
+        generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
+        generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
+        generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
+        generators.put(OpCondInstruction.class, this::generateOpCond);
     }
 
     private String apply(TreeNode node) {
@@ -138,8 +146,12 @@ public class JasminGenerator {
         var methodName = method.getMethodName();
 
         // TODO: Hardcoded param types and return type, needs to be expanded
-        var params = "I";
-        var returnType = "I";
+        var params = method.getParams().stream()
+                .map(p -> types.getJasminType(p.getType()))
+                .collect(Collectors.joining());
+
+        var returnType = types.getJasminType(method.getReturnType());
+
 
         code.append("\n.method ").append(modifier)
                 .append(methodName)
@@ -397,11 +409,19 @@ public class JasminGenerator {
     private String generateReturn(ReturnInstruction returnInst) {
         var code = new StringBuilder();
 
-        // TODO: Hardcoded for int type, needs to be expanded
-        code.append("ireturn").append(NL);
+        if (returnInst.hasReturnValue()) {
+            Element value = returnInst.getOperand().orElseThrow(() ->
+                    new RuntimeException("Expected return value but none was present.")
+            );
+            code.append(apply(value));
+            code.append("ireturn").append(NL);
+        } else {
+            code.append("return").append(NL);
+        }
 
         return code.toString();
     }
+
 
     private String generateSingleOpCond(SingleOpCondInstruction cond) {
         var code = new StringBuilder();
@@ -411,6 +431,237 @@ public class JasminGenerator {
 
     private String generateGoto(GotoInstruction jump) {
         return "goto " + jump.getLabel() + NL;
+    }
+
+    private String generateNew(NewInstruction newInst) {
+        StringBuilder code = new StringBuilder();
+
+        String classType = newInst.getReturnType().toString();
+
+        String jasminClassName = classType.replace('.', '/');
+
+        code.append("new ").append(jasminClassName).append("\n");
+        code.append("dup\n");
+        code.append("invokespecial ").append(jasminClassName).append("/<init>()V\n");
+
+        return code.toString();
+    }
+
+    private String generatePutField(PutFieldInstruction putField) {
+        StringBuilder code = new StringBuilder();
+
+        // Obtém os operandos
+        var objectOperand = putField.getObject();  // Operand - o objeto onde está o campo
+        var fieldOperand = putField.getField();    // Operand - o campo (nome do campo)
+        var valueElement = putField.getValue();    // Element - o valor a ser armazenado
+
+        // Gera código para carregar o objeto na stack
+        code.append(apply(objectOperand));
+
+        // Gera código para carregar o valor na stack
+        code.append(apply(valueElement));
+
+        // Obtém o nome da classe do objeto e converte para formato Jasmin (com barras)
+        String className = objectOperand.getType().toString().replace('.', '/');
+
+        // Obtém o nome do campo, que está no fieldOperand
+        // fieldOperand é um Operand, para obter o nome:
+        String fieldName = fieldOperand.getName();
+
+        // Obtém o tipo Jasmin do valor que será armazenado
+        String jasminType = types.getJasminType(valueElement.getType());
+
+        // Monta a instrução putfield
+        code.append("putfield ")
+                .append(className)
+                .append("/")
+                .append(fieldName)
+                .append(" ")
+                .append(jasminType)
+                .append(NL);
+
+        return code.toString();
+    }
+
+    private String generateInvokeVirtual(InvokeVirtualInstruction invoke) {
+        StringBuilder code = new StringBuilder();
+
+        // Exemplo: carregar o objeto que chama o método (caller)
+        code.append(apply(invoke.getCaller()));
+
+        // Carregar os argumentos na stack
+        for (Element arg : invoke.getArguments()) {
+            code.append(apply(arg));
+        }
+
+        // Obter o nome do método
+        String methodName = invoke.getMethodName().toString();  // pode precisar formatar
+
+        // Obter o tipo da classe do caller para o invokevirtual
+        String className = invoke.getCaller().getType().toString().replace('.', '/');
+
+        // Obter o tipo de retorno para a assinatura
+        String returnType = types.getJasminType(invoke.getReturnType());
+
+        // Obter os tipos dos argumentos para a assinatura
+        StringBuilder paramTypes = new StringBuilder();
+        for (Element arg : invoke.getArguments()) {
+            paramTypes.append(types.getJasminType(arg.getType()));
+        }
+
+        // Montar assinatura do método para invokevirtual
+        String methodSignature = "(" + paramTypes + ")" + returnType;
+
+        // Gerar a instrução invokevirtual
+        code.append("invokevirtual ").append(className)
+                .append("/").append(methodName)
+                .append(methodSignature).append("\n");
+
+        return code.toString();
+    }
+
+    private String generateGetField(GetFieldInstruction getField) {
+        StringBuilder code = new StringBuilder();
+
+        // Carrega o objeto na stack
+        code.append(apply(getField.getObject()));
+
+        // Obter nome da classe do objeto (formato Jasmin)
+        String className = getField.getObject().getType().toString().replace('.', '/');
+
+        // Obter nome do campo
+        String fieldName = getField.getField().getName();
+
+        // Obter tipo Jasmin do campo
+        String jasminType = types.getJasminType(getField.getFieldType()
+        );
+
+        // Gera a instrução getfield
+        code.append("getfield ")
+                .append(className)
+                .append("/")
+                .append(fieldName)
+                .append(" ")
+                .append(jasminType)
+                .append(NL);
+
+        return code.toString();
+    }
+
+    private String generateInvokeSpecial(InvokeSpecialInstruction invoke) {
+        StringBuilder code = new StringBuilder();
+
+        // Carrega o objeto (caller)
+        code.append(apply(invoke.getCaller()));
+
+        // Carrega os argumentos
+        for (Element arg : invoke.getArguments()) {
+            code.append(apply(arg));
+        }
+
+        // Nome da classe onde está o método
+        String className = invoke.getSuperClass()
+                .orElse(invoke.getCaller().getType().toString())
+                .replace('.', '/');
+
+        // Nome do método
+        String methodName = invoke.getMethodName().toString();
+
+        // Assinatura dos argumentos
+        StringBuilder paramTypes = new StringBuilder();
+        for (Element arg : invoke.getArguments()) {
+            paramTypes.append(types.getJasminType(arg.getType()));
+        }
+
+        // Tipo de retorno
+        String returnType = types.getJasminType(invoke.getReturnType());
+
+        // Monta assinatura
+        String methodSignature = "(" + paramTypes + ")" + returnType;
+
+        // Gera instrução invokespecial
+        code.append("invokespecial ")
+                .append(className).append("/")
+                .append(methodName)
+                .append(methodSignature).append("\n");
+
+        return code.toString();
+    }
+
+    private String generateInvokeStatic(InvokeStaticInstruction invoke) {
+        StringBuilder code = new StringBuilder();
+
+        // Carregar os argumentos para a stack
+        for (Element arg : invoke.getArguments()) {
+            code.append(apply(arg));
+        }
+
+        // Nome da classe onde está o método (estático)
+        String className = invoke.getCaller().getType().toString().replace('.', '/');
+
+        // Nome do método
+        String methodName = invoke.getMethodName().toString();
+
+        // Tipos dos argumentos
+        StringBuilder paramTypes = new StringBuilder();
+        for (Element arg : invoke.getArguments()) {
+            paramTypes.append(types.getJasminType(arg.getType()));
+        }
+
+        // Tipo de retorno
+        String returnType = types.getJasminType(invoke.getReturnType());
+
+        // Assinatura completa
+        String methodSignature = "(" + paramTypes + ")" + returnType;
+
+        // Monta a instrução
+        code.append("invokestatic ")
+                .append(className).append("/")
+                .append(methodName)
+                .append(methodSignature).append("\n");
+
+        return code.toString();
+    }
+
+    private String generateArrayLength(ArrayLengthInstruction arrayLength) {
+        StringBuilder code = new StringBuilder();
+
+        // Carrega o array na stack
+        code.append(apply(arrayLength.getCaller()));
+
+        // Instrução Jasmin que obtém o tamanho do array
+        code.append("arraylength").append(NL);
+
+        return code.toString();
+    }
+
+    private String generateOpCond(OpCondInstruction cond) {
+        StringBuilder code = new StringBuilder();
+
+        // Gera a condição (geralmente BinaryOpInstruction com comparação)
+        Instruction condition = cond.getCondition();
+
+        if (condition instanceof BinaryOpInstruction binOp) {
+            // Gera os dois operandos
+            code.append(apply(binOp.getLeftOperand()));
+            code.append(apply(binOp.getRightOperand()));
+
+            // Escolhe o opcode Jasmin com base no tipo de operação
+            String jump = switch (binOp.getOperation().getOpType()) {
+                case LTH -> "if_icmplt";
+                case GTH -> "if_icmpgt";
+                case EQ  -> "if_icmpeq";
+                case NEQ -> "if_icmpne";
+                case LTE -> "if_icmple";
+                case GTE -> "if_icmpge";
+                default -> throw new UnsupportedOperationException("Unsupported conditional operation: " + binOp.getOperation().getOpType());
+            };
+
+            code.append(jump).append(" ").append(cond.getLabel()).append(NL);
+            return code.toString();
+        }
+
+        throw new UnsupportedOperationException("OpCondInstruction not based on BinaryOpInstruction: " + condition.getClass());
     }
 
 }
