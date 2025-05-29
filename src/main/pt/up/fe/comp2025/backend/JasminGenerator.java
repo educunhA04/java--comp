@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+
 /**
  * Generates Jasmin code from an OllirResult.
  * <p>
@@ -100,8 +101,11 @@ public class JasminGenerator {
         var className = ollirResult.getOllirClass().getClassName();
         code.append(".class ").append(className).append(NL).append(NL);
 
-        // TODO: When you support 'extends', this must be updated
+        // Support for 'extends' - check if class has a superclass
         var fullSuperClass = "java/lang/Object";
+        if (classUnit.getSuperClass() != null && !classUnit.getSuperClass().isEmpty()) {
+            fullSuperClass = classUnit.getSuperClass().replace('.', '/');
+        }
 
         code.append(".super ").append(fullSuperClass).append(NL);
 
@@ -143,9 +147,13 @@ public class JasminGenerator {
         // calculate modifier
         var modifier = types.getModifier(method.getMethodAccessModifier());
 
+        if (method.isStaticMethod()) {
+            modifier += "static ";
+        }
+
         var methodName = method.getMethodName();
 
-        // TODO: Hardcoded param types and return type, needs to be expanded
+        // Get parameter types and return type using JasminUtils
         var params = method.getParams().stream()
                 .map(p -> types.getJasminType(p.getType()))
                 .collect(Collectors.joining());
@@ -172,10 +180,6 @@ public class JasminGenerator {
 
         code.append(TAB).append(".limit locals ").append(limitLocals).append(NL);
 
-        if (method.getParams().size() == 1 && method.getInstructions().size() == 1) {
-            code.append(TAB).append("iload_1").append(NL);
-        }
-
 
         for (var inst : method.getInstructions()) {
             var instCode = StringLines.getLines(apply(inst)).stream()
@@ -193,35 +197,76 @@ public class JasminGenerator {
     }
 
     private int estimateStackSize(Method method) {
+        // Simple approach: analyze the generated Jasmin code directly
         int current = 0;
         int max = 0;
 
+        // Generate all instruction code first
+        StringBuilder allCode = new StringBuilder();
         for (var inst : method.getInstructions()) {
-            String instCode = apply(inst);
-            for (String line : instCode.split("\\n")) {
-                line = line.trim();
+            allCode.append(apply(inst));
+        }
 
-                if (line.startsWith("iload") || line.startsWith("iconst") || line.startsWith("ldc")) {
-                    current++;
-                } else if (line.startsWith("iadd") || line.startsWith("isub") ||
-                        line.startsWith("imul") || line.startsWith("idiv")) {
-                    current--; // consome 2, devolve 1 => -1
-                } else if (line.startsWith("istore")) {
-                    current--;
-                } else if (line.startsWith("invoke")) {
-                    // simplificação: assume que consome tudo
-                    current = 1; // empilha resultado (ou 0 se void)
-                } else if (line.startsWith("return") || line.startsWith("ireturn")) {
-                    current = 0;
-                }
+        // Analyze each line of generated Jasmin code
+        String[] lines = allCode.toString().split("\\n");
+        for (String line : lines) {
+            line = line.trim();
+            if (line.isEmpty() || line.endsWith(":")) continue; // Skip empty lines and labels
 
-                max = Math.max(max, current);
+            // Instructions that push to stack
+            if (line.startsWith("iconst") || line.startsWith("bipush") ||
+                    line.startsWith("sipush") || line.startsWith("ldc") ||
+                    line.startsWith("iload") || line.startsWith("aload")) {
+                current++;
+            }
+            // Instructions that pop from stack
+            else if (line.startsWith("istore") || line.startsWith("astore")) {
+                current--;
+            }
+            // Binary operations (pop 2, push 1)
+            else if (line.startsWith("iadd") || line.startsWith("isub") ||
+                    line.startsWith("imul") || line.startsWith("idiv")) {
+                current--;
+            }
+            // Comparisons that pop 2
+            else if (line.startsWith("if_icmp")) {
+                current -= 2;
+            }
+            // Comparisons that pop 1
+            else if (line.startsWith("ifeq") || line.startsWith("ifne") ||
+                    line.startsWith("iflt") || line.startsWith("ifge") ||
+                    line.startsWith("ifgt") || line.startsWith("ifle")) {
+                current--;
+            }
+            // Method calls
+            else if (line.startsWith("invokestatic")) {
+                // Count parameters from method signature
+                if (line.contains("(I)V")) current--; // 1 int parameter
+                else if (line.contains("()V")) ; // no parameters
+                // Add more parameter patterns as needed
+            }
+            else if (line.startsWith("invokevirtual") || line.startsWith("invokespecial")) {
+                current--; // At minimum, consumes the object reference
+                if (line.contains("(I)V")) current--; // Plus 1 int parameter
+                // Add more parameter patterns as needed
+            }
+            // Return instructions
+            else if (line.startsWith("return") || line.startsWith("ireturn")) {
+                if (line.startsWith("ireturn")) current--; // Pop return value
+                current = 0; // Stack should be empty after return
+            }
+
+            max = Math.max(max, current);
+
+            // Reset on basic block boundaries (after goto/return/conditional jumps)
+            if (line.startsWith("goto") || line.startsWith("return") ||
+                    line.startsWith("ireturn") || line.startsWith("if")) {
+                current = 0;
             }
         }
 
-        return max;
+        return Math.max(max, 1); // At least 1
     }
-
     private String generateAssign(AssignInstruction assign) {
         // Otimização: x = y; com y = x + 1 (ou -1)
         if (assign.getDest() instanceof Operand dest &&
@@ -287,15 +332,41 @@ public class JasminGenerator {
         // get register
         var reg = currentMethod.getVarTable().get(operand.getName());
 
-
-        // TODO: Hardcoded for int type, needs to be expanded
+        // Support for different types, not just int
+        var type = operand.getType();
         int regNum = reg.getVirtualReg();
-        if (regNum >= 0 && regNum <= 3) {
-            code.append("istore_").append(regNum).append(NL);
-        } else {
-            code.append("istore ").append(regNum).append(NL);
-        }
 
+        if (type instanceof org.specs.comp.ollir.type.BuiltinType builtinType) {
+            switch (builtinType.getKind()) {
+                case INT32:
+                case BOOLEAN:
+                    if (regNum >= 0 && regNum <= 3) {
+                        code.append("istore_").append(regNum).append(NL);
+                    } else {
+                        code.append("istore ").append(regNum).append(NL);
+                    }
+                    break;
+                case STRING:
+                    if (regNum >= 0 && regNum <= 3) {
+                        code.append("astore_").append(regNum).append(NL);
+                    } else {
+                        code.append("astore ").append(regNum).append(NL);
+                    }
+                    break;
+                default:
+                    throw new NotImplementedException("Store for type: " + builtinType.getKind());
+            }
+        } else if (type instanceof org.specs.comp.ollir.type.ClassType ||
+                type instanceof org.specs.comp.ollir.type.ArrayType) {
+            // Objects and arrays use astore
+            if (regNum >= 0 && regNum <= 3) {
+                code.append("astore_").append(regNum).append(NL);
+            } else {
+                code.append("astore ").append(regNum).append(NL);
+            }
+        } else {
+            throw new NotImplementedException("Store for type: " + type.getClass());
+        }
 
         return code.toString();
     }
@@ -338,18 +409,68 @@ public class JasminGenerator {
         // get register
         var reg = currentMethod.getVarTable().get(operand.getName());
 
-        // TODO: Hardcoded for int type, needs to be expanded
+        // Support for different types, not just int
+        var type = operand.getType();
         int regNum = reg.getVirtualReg();
-        if (regNum >= 0 && regNum <= 3) {
-            return "iload_" + regNum + NL;
+
+        if (type instanceof org.specs.comp.ollir.type.BuiltinType builtinType) {
+            switch (builtinType.getKind()) {
+                case INT32:
+                case BOOLEAN:
+                    if (regNum >= 0 && regNum <= 3) {
+                        return "iload_" + regNum + NL;
+                    }
+                    return "iload " + regNum + NL;
+                case STRING:
+                    if (regNum >= 0 && regNum <= 3) {
+                        return "aload_" + regNum + NL;
+                    }
+                    return "aload " + regNum + NL;
+                default:
+                    throw new NotImplementedException("Load for type: " + builtinType.getKind());
+            }
+        } else if (type instanceof org.specs.comp.ollir.type.ClassType ||
+                type instanceof org.specs.comp.ollir.type.ArrayType) {
+            // Objects and arrays use aload
+            if (regNum >= 0 && regNum <= 3) {
+                return "aload_" + regNum + NL;
+            }
+            return "aload " + regNum + NL;
+        } else {
+            throw new NotImplementedException("Load for type: " + type.getClass());
         }
-        return "iload " + regNum + NL;
     }
 
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
 
         var opType = binaryOp.getOperation().getOpType();
+        // Handle logical AND with short-circuit evaluation
+        if (opType == OperationType.AND) {
+            String falseLabel = "AND_FALSE_" + System.nanoTime();
+            String endLabel = "AND_END_" + System.nanoTime();
+
+            // Evaluate left operand
+            code.append(apply(binaryOp.getLeftOperand()));
+            // If left is false (0), jump to false result
+            code.append("ifeq ").append(falseLabel).append(NL);
+
+            // Evaluate right operand
+            code.append(apply(binaryOp.getRightOperand()));
+            // If right is false, jump to false result
+            code.append("ifeq ").append(falseLabel).append(NL);
+
+            // Both true - push 1 and jump to end
+            code.append("iconst_1").append(NL);
+            code.append("goto ").append(endLabel).append(NL);
+
+            // False result
+            code.append(falseLabel).append(":").append(NL);
+            code.append("iconst_0").append(NL);
+
+            code.append(endLabel).append(":").append(NL);
+            return code.toString();
+        }
 
         // Caso especial: LTH
         if (opType == OperationType.LTH) {
@@ -398,7 +519,6 @@ public class JasminGenerator {
             case SUB -> "sub";
             case MUL -> "mul";
             case DIV -> "div";
-            case AND -> "and";
             default -> throw new NotImplementedException(opType);
         };
 
@@ -596,11 +716,53 @@ public class JasminGenerator {
             code.append(apply(arg));
         }
 
-        // Nome da classe onde está o método (estático)
-        String className = invoke.getCaller().getType().toString().replace('.', '/');
+        // Extract method name properly
+        String methodName;
+        var methodNameElement = invoke.getMethodName();
 
-        // Nome do método
-        String methodName = invoke.getMethodName().toString();
+        if (methodNameElement instanceof LiteralElement lit) {
+            // Extract just the method name from the literal
+            String literal = lit.getLiteral();
+            // Handle cases like "print.STRING" -> "print"
+            if (literal.contains(".")) {
+                methodName = literal.substring(0, literal.indexOf("."));
+            } else {
+                methodName = literal;
+            }
+        } else {
+            // Fallback to toString and try to parse it
+            String fullName = methodNameElement.toString();
+            // Parse "LiteralElement: print.STRING" -> "print"
+            if (fullName.contains(": ") && fullName.contains(".")) {
+                String afterColon = fullName.substring(fullName.indexOf(": ") + 2);
+                methodName = afterColon.substring(0, afterColon.indexOf("."));
+            } else if (fullName.contains(": ")) {
+                methodName = fullName.substring(fullName.indexOf(": ") + 2);
+            } else {
+                methodName = fullName;
+            }
+        }
+
+        // Nome da classe onde está o método (estático)
+        String className;
+
+        // Check if this is an io method call
+        if (methodName.equals("print") || methodName.equals("println")) {
+            className = "io";
+        } else {
+            // For other static methods, get the class from the caller
+            if (invoke.getCaller() instanceof LiteralElement lit) {
+                // Extract class name from literal, handling the CLASS(...) format
+                String literal = lit.getLiteral();
+                if (literal.startsWith("CLASS(") && literal.endsWith(")")) {
+                    className = literal.substring(6, literal.length() - 1).replace('.', '/');
+                } else {
+                    className = literal.replace('.', '/');
+                }
+            } else {
+                className = invoke.getCaller().getType().toString().replace('.', '/');
+            }
+        }
 
         // Tipos dos argumentos
         StringBuilder paramTypes = new StringBuilder();
@@ -614,7 +776,7 @@ public class JasminGenerator {
         // Assinatura completa
         String methodSignature = "(" + paramTypes + ")" + returnType;
 
-        // Monta a instrução
+        // Generate the invokestatic instruction
         code.append("invokestatic ")
                 .append(className).append("/")
                 .append(methodName)
