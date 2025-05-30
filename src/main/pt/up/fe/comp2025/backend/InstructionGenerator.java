@@ -440,7 +440,7 @@ public class InstructionGenerator {
             code.append(mainGenerator.apply(arg));
         }
 
-        String methodName = invoke.getMethodName().toString();
+        String methodName = extractMethodName(invoke.getMethodName());
         String className = extractClassName(invoke.getCaller().getType().toString());
         String returnType = types.getJasminType(invoke.getReturnType());
 
@@ -451,8 +451,9 @@ public class InstructionGenerator {
 
         String methodSignature = "(" + paramTypes + ")" + returnType;
 
-        code.append("invokevirtual ").append(className)
-                .append("/").append(methodName)
+        code.append("invokevirtual ")
+                .append(className).append("/")
+                .append(methodName)
                 .append(methodSignature).append(NL);
 
         return code.toString();
@@ -489,21 +490,24 @@ public class InstructionGenerator {
     private String extractMethodName(Element methodNameElement) {
         if (methodNameElement instanceof LiteralElement lit) {
             String literal = lit.getLiteral();
+            // Handle cases like "func.STRING" -> "func"
             if (literal.contains(".")) {
                 return literal.substring(0, literal.indexOf("."));
-            } else {
-                return literal;
             }
+            return literal;
         } else {
             String fullName = methodNameElement.toString();
+            // Handle cases like "LiteralElement: func.STRING" -> "func"
             if (fullName.contains(": ") && fullName.contains(".")) {
                 String afterColon = fullName.substring(fullName.indexOf(": ") + 2);
-                return afterColon.substring(0, afterColon.indexOf("."));
+                if (afterColon.contains(".")) {
+                    return afterColon.substring(0, afterColon.indexOf("."));
+                }
+                return afterColon;
             } else if (fullName.contains(": ")) {
                 return fullName.substring(fullName.indexOf(": ") + 2);
-            } else {
-                return fullName;
             }
+            return fullName;
         }
     }
 
@@ -526,9 +530,16 @@ public class InstructionGenerator {
 
     private String extractClassName(String typeString) {
         String className = typeString;
-        if (className.startsWith("OBJECTREF(") && className.endsWith(")")) {
+
+        // Handle THIS(ClassName) pattern
+        if (className.startsWith("THIS(") && className.endsWith(")")) {
+            className = className.substring(5, className.length() - 1);
+        }
+        // Handle OBJECTREF(ClassName) pattern
+        else if (className.startsWith("OBJECTREF(") && className.endsWith(")")) {
             className = className.substring(10, className.length() - 1);
         }
+
         return className.replace('.', '/');
     }
 }
