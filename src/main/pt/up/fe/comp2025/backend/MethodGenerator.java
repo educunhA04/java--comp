@@ -3,11 +3,13 @@ package pt.up.fe.comp2025.backend;
 import org.specs.comp.ollir.Method;
 import pt.up.fe.specs.util.utilities.StringLines;
 
+
 import java.util.stream.Collectors;
 
 /**
  * Handles generation of method-level Jasmin code including method signatures,
  * limits calculation, stack analysis, and instruction coordination.
+ * Fixed to properly handle label generation.
  */
 public class MethodGenerator {
 
@@ -34,13 +36,21 @@ public class MethodGenerator {
         // Add limits
         code.append(generateLimits(method));
 
+
         // Generate instructions
         for (var inst : method.getInstructions()) {
+            // DEBUG: Print every instruction
+            System.out.println("Processing: " + inst.getClass().getSimpleName() + " -> " + inst);
+
+            // Check if instruction has labels
+            for (String label : method.getLabels(inst)) {
+                code.append(label).append(":").append(NL);
+            }
+
             var instCode = StringLines.getLines(mainGenerator.apply(inst)).stream()
                     .collect(Collectors.joining(NL + TAB, TAB, NL));
             code.append(instCode);
         }
-
         code.append(".end method\n");
 
         // Unset method
@@ -96,7 +106,7 @@ public class MethodGenerator {
 
     // Improved Stack Analysis Methods
     private int estimateStackSize(Method method) {
-        int max = 2; // Start with a reasonable minimum
+        int max = 1; // Start with a reasonable minimum
 
         // Generate all instruction code first to analyze
         StringBuilder allCode = new StringBuilder();

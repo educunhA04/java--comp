@@ -28,6 +28,7 @@ public class InstructionGenerator {
     }
 
     public void registerInstructionGenerators(FunctionClassMap<TreeNode, String> generators) {
+
         // Assignment and basic operations
         generators.put(AssignInstruction.class, this::generateAssign);
         generators.put(SingleOpInstruction.class, this::generateSingleOp);
@@ -235,26 +236,63 @@ public class InstructionGenerator {
     }
 
     private String tryIncrementOptimization(AssignInstruction assign) {
-        // Optimization: x = x + 1 or x = x - 1
+        // Pattern 1: Direct increment/decrement: x = x + 1 or x = x - 1
         if (assign.getRhs() instanceof BinaryOpInstruction binOp &&
                 binOp.getLeftOperand() instanceof Operand left &&
                 binOp.getRightOperand() instanceof LiteralElement right &&
                 assign.getDest() instanceof Operand dest &&
                 dest.getName().equals(left.getName())) {
 
-            int delta = 0;
-            var opType = binOp.getOperation().getOpType();
-
-            if (opType == OperationType.ADD && right.getLiteral().equals("1")) delta = 1;
-            else if (opType == OperationType.SUB && right.getLiteral().equals("1")) delta = -1;
-
+            int delta = getIncrementDelta(binOp.getOperation().getOpType(), right.getLiteral());
             if (delta != 0) {
                 int regNum = mainGenerator.getCurrentMethod().getVarTable().get(dest.getName()).getVirtualReg();
                 return "iinc " + regNum + " " + delta + NL;
             }
         }
 
-        return null;
+        // Pattern 2: Two-instruction sequence optimization: y = x + 1; x = y;
+        if (assign.getDest() instanceof Operand dest &&
+                assign.getRhs() instanceof SingleOpInstruction rhsInst &&
+                rhsInst.getSingleOperand() instanceof Operand rhsOp) {
+
+            // Look for the previous instruction
+            List<Instruction> instructions = mainGenerator.getCurrentMethod().getInstructions();
+            int index = instructions.indexOf(assign);
+
+            if (index > 0) {
+                var prev = instructions.get(index - 1);
+
+                if (prev instanceof AssignInstruction prevAssign &&
+                        prevAssign.getDest() instanceof Operand prevDest &&
+                        prevAssign.getRhs() instanceof BinaryOpInstruction binOp &&
+                        binOp.getLeftOperand() instanceof Operand left &&
+                        binOp.getRightOperand() instanceof LiteralElement rightLit &&
+                        dest.getName().equals(left.getName()) &&
+                        rhsOp.getName().equals(prevDest.getName())) {
+
+                    int delta = getIncrementDelta(binOp.getOperation().getOpType(), rightLit.getLiteral());
+                    if (delta != 0) {
+                        int regNum = mainGenerator.getCurrentMethod().getVarTable().get(dest.getName()).getVirtualReg();
+                        return "iinc " + regNum + " " + delta + NL;
+                    }
+                }
+            }
+        }
+
+        return null; // No optimization possible
+    }
+
+    // Helper method to determine increment/decrement delta
+    private int getIncrementDelta(OperationType opType, String literal) {
+        if (!literal.equals("1")) {
+            return 0; // Only optimize for increment/decrement by 1
+        }
+
+        return switch (opType) {
+            case ADD -> 1;
+            case SUB -> -1;
+            default -> 0;
+        };
     }
 
     private String generateStore(Element lhs) {
@@ -735,7 +773,27 @@ public class InstructionGenerator {
     }
 
     public String generateSingleOpCond(SingleOpCondInstruction cond) {
-        return mainGenerator.apply(cond.getCondition());
+        Instruction condition = cond.getCondition();
+
+        // Handle boolean literal conditions
+        if (condition instanceof SingleOpInstruction singleOp) {
+            Element operand = singleOp.getSingleOperand();
+            if (operand instanceof LiteralElement literal) {
+                String value = literal.getLiteral();
+
+                // Check for boolean literals
+                if (value.equals("1.BOOLEAN") || value.equals("true")) {
+                    // Always jump
+                    return "goto " + cond.getLabel() + NL;
+                } else if (value.equals("0.BOOLEAN") || value.equals("false")) {
+                    // Never jump - return empty string
+                    return "";
+                }
+            }
+        }
+
+        // Default behavior for non-literal conditions
+        return mainGenerator.apply(condition) + "ifne " + cond.getLabel() + NL;
     }
 
     public String generateGoto(GotoInstruction jump) {
@@ -746,14 +804,21 @@ public class InstructionGenerator {
         StringBuilder code = new StringBuilder();
         Instruction condition = cond.getCondition();
 
-        // Handle single operand conditions (like boolean variables or literals)
+        // SPECIAL CASE: Handle boolean literal conditions directly
         if (condition instanceof SingleOpInstruction singleOp) {
             Element operand = singleOp.getSingleOperand();
+            if (operand instanceof LiteralElement literal) {
+                String value = literal.getLiteral();
 
-            // Generate the load and test for boolean conditions
-            code.append(mainGenerator.apply(operand));
-            code.append("ifne ").append(cond.getLabel()).append(NL);
-            return code.toString();
+                // Check for boolean literals
+                if (value.equals("1.bool") || value.equals("true")) {
+                    // Always jump
+                    return "goto " + cond.getLabel() + NL;
+                } else if (value.equals("0.bool") || value.equals("false")) {
+                    // Never jump - return empty string
+                    return "";
+                }
+            }
         }
 
         if (condition instanceof BinaryOpInstruction binOp) {
