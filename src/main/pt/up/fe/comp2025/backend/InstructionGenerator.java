@@ -96,88 +96,6 @@ public class InstructionGenerator {
     }
 
     private String generateArrayStore(AssignInstruction assign) {
-        var code = new StringBuilder();
-        Element dest = assign.getDest();
-
-        try {
-            // Use reflection to extract array information
-            Method getArrayMethod = null;
-            Method getIndexMethod = null;
-
-            // Try different possible method names
-            String[] arrayMethodNames = {"getArray", "getName", "getFirstOperand"};
-            String[] indexMethodNames = {"getIndex", "getIndexOperands", "getSecondOperand"};
-
-            for (String methodName : arrayMethodNames) {
-                try {
-                    getArrayMethod = dest.getClass().getMethod(methodName);
-                    break;
-                } catch (NoSuchMethodException e) {
-                    // Try next method name
-                }
-            }
-
-            for (String methodName : indexMethodNames) {
-                try {
-                    getIndexMethod = dest.getClass().getMethod(methodName);
-                    break;
-                } catch (NoSuchMethodException e) {
-                    // Try next method name
-                }
-            }
-
-            if (getArrayMethod != null && getIndexMethod != null) {
-                Element arrayRef = (Element) getArrayMethod.invoke(dest);
-                Object indexObj = getIndexMethod.invoke(dest);
-
-                // Handle different index representations
-                Element index = null;
-                if (indexObj instanceof Element) {
-                    index = (Element) indexObj;
-                } else if (indexObj instanceof List) {
-                    @SuppressWarnings("unchecked")
-                    List<Element> indices = (List<Element>) indexObj;
-                    if (!indices.isEmpty()) {
-                        index = indices.get(0);
-                    }
-                }
-
-                if (arrayRef != null && index != null) {
-                    // Generate array store: array[index] = value
-                    code.append(mainGenerator.apply(arrayRef));  // Load array reference
-                    code.append(mainGenerator.apply(index));     // Load index
-                    code.append(mainGenerator.apply(assign.getRhs())); // Load value
-
-                    // Generate appropriate store instruction
-                    Type arrayType = arrayRef.getType();
-                    if (arrayType instanceof ArrayType arrType) {
-                        Type elementType = arrType.getElementType();
-                        if (elementType instanceof BuiltinType builtinType) {
-                            switch (builtinType.getKind()) {
-                                case INT32:
-                                case BOOLEAN:
-                                    code.append("iastore").append(NL);
-                                    break;
-                                default:
-                                    code.append("aastore").append(NL);
-                                    break;
-                            }
-                        } else {
-                            code.append("aastore").append(NL);
-                        }
-                    } else {
-                        code.append("iastore").append(NL); // Default to int array
-                    }
-
-                    return code.toString();
-                }
-            }
-        } catch (Exception e) {
-            // Fall back to manual parsing if reflection fails
-            System.err.println("Reflection failed for array assignment, falling back: " + e.getMessage());
-        }
-
-        // Fallback: parse manually from string representation
         return parseArrayAssignmentFromString(assign);
     }
 
@@ -185,51 +103,68 @@ public class InstructionGenerator {
         var code = new StringBuilder();
         String destStr = assign.getDest().toString();
 
-        // Parse pattern like "a[temp1.i32].i32"
-        if (destStr.contains("[") && destStr.contains("]")) {
-            int bracketStart = destStr.indexOf('[');
-            int bracketEnd = destStr.indexOf(']');
+        // Parse ArrayOperand pattern like "ArrayOperand: a[Operand: temp1.INT32].INT32"
+        if (destStr.startsWith("ArrayOperand: ")) {
+            // Remove "ArrayOperand: " prefix
+            String arrayExpr = destStr.substring("ArrayOperand: ".length());
 
-            String arrayName = destStr.substring(0, bracketStart);
-            String indexName = destStr.substring(bracketStart + 1, bracketEnd);
+            // Parse "a[Operand: temp1.INT32].INT32"
+            int bracketStart = arrayExpr.indexOf('[');
+            int bracketEnd = arrayExpr.lastIndexOf(']');
 
-            // Clean up the names
-            arrayName = arrayName.trim();
-            indexName = indexName.split("\\.")[0]; // Remove type suffix
+            if (bracketStart >= 0 && bracketEnd > bracketStart) {
+                String arrayName = arrayExpr.substring(0, bracketStart).trim();
+                String indexPart = arrayExpr.substring(bracketStart + 1, bracketEnd);
 
-            // Find the array and index operands in the variable table
-            var varTable = mainGenerator.getCurrentMethod().getVarTable();
-
-            if (varTable.containsKey(arrayName) && varTable.containsKey(indexName)) {
-                // Generate array store
-                int arrayReg = varTable.get(arrayName).getVirtualReg();
-                int indexReg = varTable.get(indexName).getVirtualReg();
-
-                // Load array reference
-                if (arrayReg >= 0 && arrayReg <= 3) {
-                    code.append("aload_").append(arrayReg).append(NL);
-                } else {
-                    code.append("aload ").append(arrayReg).append(NL);
+                // Extract index variable name from "Operand: temp1.INT32"
+                String indexName = null;
+                if (indexPart.startsWith("Operand: ")) {
+                    String indexStr = indexPart.substring("Operand: ".length());
+                    if (indexStr.contains(".")) {
+                        indexName = indexStr.split("\\.")[0]; // Remove type suffix
+                    } else {
+                        indexName = indexStr;
+                    }
                 }
 
-                // Load index
-                if (indexReg >= 0 && indexReg <= 3) {
-                    code.append("iload_").append(indexReg).append(NL);
-                } else {
-                    code.append("iload ").append(indexReg).append(NL);
+                // Get variable table
+                var varTable = mainGenerator.getCurrentMethod().getVarTable();
+
+                if (arrayName != null && indexName != null &&
+                        varTable.containsKey(arrayName) && varTable.containsKey(indexName)) {
+
+                    int arrayReg = varTable.get(arrayName).getVirtualReg();
+                    int indexReg = varTable.get(indexName).getVirtualReg();
+
+                    // Load array reference
+                    if (arrayReg >= 0 && arrayReg <= 3) {
+                        code.append("aload_").append(arrayReg).append(NL);
+                    } else {
+                        code.append("aload ").append(arrayReg).append(NL);
+                    }
+
+                    // Load index
+                    if (indexReg >= 0 && indexReg <= 3) {
+                        code.append("iload_").append(indexReg).append(NL);
+                    } else {
+                        code.append("iload ").append(indexReg).append(NL);
+                    }
+
+                    // Load value
+                    code.append(mainGenerator.apply(assign.getRhs()));
+
+                    // Store in array
+                    code.append("iastore").append(NL);
+
+                    return code.toString();
                 }
-
-                // Load value
-                code.append(mainGenerator.apply(assign.getRhs()));
-
-                // Store in array
-                code.append("iastore").append(NL);
-
-                return code.toString();
             }
         }
 
-        // Ultimate fallback - regular assignment
+        // If we get here, something went wrong - print debug info
+        System.err.println("Array assignment fallback failed for: " + destStr);
+
+        // Ultimate fallback - regular assignment (this will cause the VerifyError)
         code.append(mainGenerator.apply(assign.getRhs()));
         code.append(generateStore(assign.getDest()));
         return code.toString();
@@ -329,6 +264,13 @@ public class InstructionGenerator {
     public String generateSingleOp(SingleOpInstruction singleOp) {
         Element operand = singleOp.getSingleOperand();
 
+        // DEBUG: Check what we're loading
+        System.out.println("=== SINGLEOP DEBUG ===");
+        System.out.println("Operand class: " + operand.getClass().getSimpleName());
+        System.out.println("Operand: " + operand);
+        System.out.println("Is array access: " + isArrayAccess(operand));
+        System.out.println("=====================");
+
         // Check if this is an array access
         if (isArrayAccess(operand)) {
             return generateArrayLoad(operand);
@@ -349,86 +291,6 @@ public class InstructionGenerator {
     }
 
     private String generateArrayLoad(Element element) {
-        var code = new StringBuilder();
-
-        try {
-            // Use reflection to extract array information
-            Method getArrayMethod = null;
-            Method getIndexMethod = null;
-
-            // Try different possible method names
-            String[] arrayMethodNames = {"getArray", "getName", "getFirstOperand"};
-            String[] indexMethodNames = {"getIndex", "getIndexOperands", "getSecondOperand"};
-
-            for (String methodName : arrayMethodNames) {
-                try {
-                    getArrayMethod = element.getClass().getMethod(methodName);
-                    break;
-                } catch (NoSuchMethodException e) {
-                    // Try next method name
-                }
-            }
-
-            for (String methodName : indexMethodNames) {
-                try {
-                    getIndexMethod = element.getClass().getMethod(methodName);
-                    break;
-                } catch (NoSuchMethodException e) {
-                    // Try next method name
-                }
-            }
-
-            if (getArrayMethod != null && getIndexMethod != null) {
-                Element arrayRef = (Element) getArrayMethod.invoke(element);
-                Object indexObj = getIndexMethod.invoke(element);
-
-                // Handle different index representations
-                Element index = null;
-                if (indexObj instanceof Element) {
-                    index = (Element) indexObj;
-                } else if (indexObj instanceof List) {
-                    @SuppressWarnings("unchecked")
-                    List<Element> indices = (List<Element>) indexObj;
-                    if (!indices.isEmpty()) {
-                        index = indices.get(0);
-                    }
-                }
-
-                if (arrayRef != null && index != null) {
-                    // Generate array load: array[index]
-                    code.append(mainGenerator.apply(arrayRef));  // Load array reference
-                    code.append(mainGenerator.apply(index));     // Load index
-
-                    // Generate appropriate load instruction
-                    Type arrayType = arrayRef.getType();
-                    if (arrayType instanceof ArrayType arrType) {
-                        Type elementType = arrType.getElementType();
-                        if (elementType instanceof BuiltinType builtinType) {
-                            switch (builtinType.getKind()) {
-                                case INT32:
-                                case BOOLEAN:
-                                    code.append("iaload").append(NL);
-                                    break;
-                                default:
-                                    code.append("aaload").append(NL);
-                                    break;
-                            }
-                        } else {
-                            code.append("aaload").append(NL);
-                        }
-                    } else {
-                        code.append("iaload").append(NL); // Default to int array
-                    }
-
-                    return code.toString();
-                }
-            }
-        } catch (Exception e) {
-            // Fall back to manual parsing if reflection fails
-            System.err.println("Reflection failed for array access, falling back: " + e.getMessage());
-        }
-
-        // Fallback: parse manually from string representation
         return parseArrayAccessFromString(element);
     }
 
@@ -436,51 +298,60 @@ public class InstructionGenerator {
         var code = new StringBuilder();
         String elementStr = element.toString();
 
-        // Parse pattern like "a[temp8.i32].i32"
-        if (elementStr.contains("[") && elementStr.contains("]")) {
-            int bracketStart = elementStr.indexOf('[');
-            int bracketEnd = elementStr.indexOf(']');
+        // Parse ArrayOperand pattern like "ArrayOperand: a[Operand: temp8.INT32].INT32"
+        if (elementStr.startsWith("ArrayOperand: ")) {
+            // Remove "ArrayOperand: " prefix
+            String arrayExpr = elementStr.substring("ArrayOperand: ".length());
 
-            String arrayName = elementStr.substring(0, bracketStart);
-            String indexName = elementStr.substring(bracketStart + 1, bracketEnd);
+            // Parse "a[Operand: temp8.INT32].INT32"
+            int bracketStart = arrayExpr.indexOf('[');
+            int bracketEnd = arrayExpr.lastIndexOf(']');
 
-            // Clean up the names
-            arrayName = arrayName.trim();
-            indexName = indexName.split("\\.")[0]; // Remove type suffix
+            if (bracketStart >= 0 && bracketEnd > bracketStart) {
+                String arrayName = arrayExpr.substring(0, bracketStart).trim();
+                String indexPart = arrayExpr.substring(bracketStart + 1, bracketEnd);
 
-            // Find the array and index operands in the variable table
-            var varTable = mainGenerator.getCurrentMethod().getVarTable();
+                // Extract index variable name from "Operand: temp8.INT32"
+                String indexName = null;
+                if (indexPart.startsWith("Operand: ")) {
+                    String indexStr = indexPart.substring("Operand: ".length());
+                    if (indexStr.contains(".")) {
+                        indexName = indexStr.split("\\.")[0]; // Remove type suffix
+                    } else {
+                        indexName = indexStr;
+                    }
+                }
 
-            if (varTable.containsKey(arrayName) && varTable.containsKey(indexName)) {
-                // Generate array load
-                int arrayReg = varTable.get(arrayName).getVirtualReg();
-                int indexReg = varTable.get(indexName).getVirtualReg();
+                // Get variable table
+                var varTable = mainGenerator.getCurrentMethod().getVarTable();
 
-                // Load array reference
-                if (arrayReg >= 0 && arrayReg <= 3) {
-                    code.append("aload_").append(arrayReg).append(NL);
-                } else {
+                if (arrayName != null && indexName != null &&
+                        varTable.containsKey(arrayName) && varTable.containsKey(indexName)) {
+
+                    int arrayReg = varTable.get(arrayName).getVirtualReg();
+                    int indexReg = varTable.get(indexName).getVirtualReg();
+
+                    // Load array reference
                     code.append("aload ").append(arrayReg).append(NL);
+
+                    // Load index
+                    if (indexReg >= 0 && indexReg <= 3) {
+                        code.append("iload_").append(indexReg).append(NL);
+                    } else {
+                        code.append("iload ").append(indexReg).append(NL);
+                    }
+
+                    // Load from array
+                    code.append("iaload").append(NL);
+
+                    return code.toString();
                 }
-
-                // Load index
-                if (indexReg >= 0 && indexReg <= 3) {
-                    code.append("iload_").append(indexReg).append(NL);
-                } else {
-                    code.append("iload ").append(indexReg).append(NL);
-                }
-
-                // Load from array
-                code.append("iaload").append(NL);
-
-                return code.toString();
             }
         }
 
-        // Ultimate fallback - regular operand
+        // Ultimate fallback - treat as regular operand
         return mainGenerator.apply(element);
     }
-
     // ========== REST OF THE METHODS (unchanged) ==========
 
     public String generateBinaryOp(BinaryOpInstruction binaryOp) {

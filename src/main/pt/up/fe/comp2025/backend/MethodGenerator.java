@@ -139,9 +139,8 @@ public class MethodGenerator {
                 current = 0;
             }
         }
+        return Math.min(Math.max(max, 3), 10);
 
-        // Be conservative but reasonable - cap at 15 for most methods
-        return Math.min(Math.max(max, 3), 15);
     }
 
     private int getStackChange(String instruction) {
