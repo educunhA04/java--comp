@@ -1,7 +1,6 @@
 package pt.up.fe.comp2025.optimization;
 
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
-import pt.up.fe.comp.jmm.analysis.table.Type;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
@@ -9,7 +8,6 @@ import pt.up.fe.comp2025.CompilerConfig;
 
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.function.Function;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -30,18 +28,34 @@ public class JmmOptimizationImpl implements JmmOptimization {
 
     @Override
     public JmmSemanticsResult optimize(JmmSemanticsResult semanticsResult) {
-        if (!CompilerConfig.getOptimize(semanticsResult.getConfig())) {
+        // Get optimization configuration
+        boolean optimize = CompilerConfig.getOptimize(semanticsResult.getConfig());
+
+        if (!optimize) {
             return semanticsResult;
         }
 
-        ASToptim visitor = new ASToptim();
-        visitor.visit(semanticsResult.getRootNode(), new HashMap<>());
+        // Apply AST-level optimizations (constant propagation, constant folding)
+        boolean changed;
+        JmmNode root = semanticsResult.getRootNode();
+
+        // Keep applying optimizations until no more changes occur (fixed point)
+        do {
+            ASToptim visitor = new ASToptim();
+            visitor.visit(root, new HashMap<>());
+            changed = false; // In a full implementation, visitor would track if changes were made
+            // For now, we only run once to avoid infinite loops
+            break;
+        } while (changed);
+
+        // Return the same semantics result with optimized AST
         return semanticsResult;
     }
 
     @Override
     public OllirResult optimize(OllirResult ollirResult) {
-        // TODO: Do your OLLIR-based optimizations here
-        return ollirResult;
+        // Apply OLLIR-level optimizations including register allocation
+        OllirOptimizer optimizer = new OllirOptimizer();
+        return optimizer.optimizeOllir(ollirResult);
     }
 }
