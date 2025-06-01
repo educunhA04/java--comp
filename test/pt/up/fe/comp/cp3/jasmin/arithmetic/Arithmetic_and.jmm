@@ -1,16 +1,16 @@
-import io;
+    import io;
 
-class Arithmetic_and {
-	public static void main(String[] args) {
-		boolean a;
+    class Arithmetic_and {
+        public static void main(String[] args) {
+            boolean a;
 
-		a = true && false;
-		
-		if(a) {
-			io.print(1);
-		} else {
-			io.print(0);		
-		}
+            a = true && false;
 
-	}
-}
+            if(a) {
+                io.print(1);
+            } else {
+                io.print(0);
+            }
+
+        }
+    }
