@@ -9,26 +9,42 @@ public class ClassGenerator {
 
     private final OllirResult ollirResult;
     private final JasminGenerator mainGenerator;
+    private final JasminUtils types;
 
     public ClassGenerator(OllirResult ollirResult, JasminGenerator mainGenerator) {
         this.ollirResult = ollirResult;
         this.mainGenerator = mainGenerator;
+        this.types = new JasminUtils(ollirResult);
     }
 
     public String generate(ClassUnit classUnit) {
         var code = new StringBuilder();
 
-        // Generate class declaration
+        // Generate class declaration with public modifier
         var className = ollirResult.getOllirClass().getClassName();
-        code.append(".class ").append(className).append(NL).append(NL);
+        code.append(".class public ").append(className).append(NL);
 
         // Set superclass (default to Object if none specified)
         var fullSuperClass = "java/lang/Object";
         if (classUnit.getSuperClass() != null && !classUnit.getSuperClass().isEmpty()) {
             fullSuperClass = classUnit.getSuperClass().replace('.', '/');
         }
+        code.append(".super ").append(fullSuperClass).append(NL).append(NL);
 
-        code.append(".super ").append(fullSuperClass).append(NL);
+        // Generate field declarations - THIS WAS MISSING!
+        for (var field : classUnit.getFields()) {
+            String fieldName = field.getFieldName();
+            String fieldType = types.getJasminType(field.getFieldType());
+            String accessMod = types.getModifier(field.getFieldAccessModifier());
+
+            code.append(".field ").append(accessMod)
+                    .append(fieldName).append(" ").append(fieldType).append(NL);
+        }
+
+        // Add empty line after fields if any exist
+        if (!classUnit.getFields().isEmpty()) {
+            code.append(NL);
+        }
 
         // Generate default constructor
         code.append(generateDefaultConstructor(fullSuperClass));
@@ -48,10 +64,13 @@ public class ClassGenerator {
     private String generateDefaultConstructor(String superClass) {
         return """
                 .method public <init>()V
+                    .limit stack 1
+                    .limit locals 1
                     aload_0
                     invokespecial %s/<init>()V
                     return
                 .end method
+
                 """.formatted(superClass);
     }
 }

@@ -126,5 +126,4 @@ public class TypeUtils {
     public static Type newVoidType() {
         return new Type("void", false);
     }
-
 }
