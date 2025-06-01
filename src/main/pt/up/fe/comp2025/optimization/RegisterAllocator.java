@@ -35,19 +35,51 @@ public class RegisterAllocator {
         }
 
         StringBuilder result = new StringBuilder();
-        String[] parts = ollirCode.split("(?=\\.method)");
 
-        for (String part : parts) {
-            if (part.trim().isEmpty()) {
-                continue;
-            }
+        // Split by method boundaries more carefully
+        String[] lines = ollirCode.split("\\n");
+        StringBuilder currentMethod = new StringBuilder();
+        boolean inMethod = false;
+        int braceCount = 0;
 
-            if (part.contains(".method")) {
-                String optimizedMethod = allocateRegistersInMethod(part);
-                result.append(optimizedMethod);
+        for (String line : lines) {
+            if (line.trim().startsWith(".method")) {
+                // Start of a new method
+                if (inMethod && currentMethod.length() > 0) {
+                    // Process the previous method
+                    String optimizedMethod = allocateRegistersInMethod(currentMethod.toString());
+                    result.append(optimizedMethod);
+                    currentMethod = new StringBuilder();
+                }
+                inMethod = true;
+                braceCount = 0;
+                currentMethod.append(line).append("\n");
+            } else if (inMethod) {
+                currentMethod.append(line).append("\n");
+
+                // Count braces to detect method end
+                for (char c : line.toCharArray()) {
+                    if (c == '{') braceCount++;
+                    if (c == '}') braceCount--;
+                }
+
+                // If braces are balanced and we hit a closing brace, method is done
+                if (braceCount == 0 && line.trim().equals("}")) {
+                    String optimizedMethod = allocateRegistersInMethod(currentMethod.toString());
+                    result.append(optimizedMethod);
+                    currentMethod = new StringBuilder();
+                    inMethod = false;
+                }
             } else {
-                result.append(part);
+                // Not in a method, just append the line
+                result.append(line).append("\n");
             }
+        }
+
+        // Handle any remaining method
+        if (inMethod && currentMethod.length() > 0) {
+            String optimizedMethod = allocateRegistersInMethod(currentMethod.toString());
+            result.append(optimizedMethod);
         }
 
         return result.toString();
@@ -133,58 +165,57 @@ public class RegisterAllocator {
         String[] lines = methodCode.split("\\n");
         Map<String, Set<Integer>> lifetimes = new HashMap<>();
 
-        // Track definitions and uses
+        // Track definitions and uses more precisely
         Map<String, Integer> firstDef = new HashMap<>();
         Map<String, Integer> lastUse = new HashMap<>();
-        Map<String, Set<Integer>> allUses = new HashMap<>();
 
-        // Initialize parameters as being "defined" at the start
+        // Initialize parameters as being "live" from the start
         for (String param : parameters) {
             firstDef.put(param, 0);
-            allUses.put(param, new HashSet<>());
+            lastUse.put(param, 0); // Will be updated if used
         }
 
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
+            if (line.isEmpty() || line.startsWith(".") || line.startsWith("}") ||
+                    line.contains("goto") || line.contains(":") || line.startsWith("ret") ||
+                    line.startsWith("if(") || line.startsWith("invokespecial")) {
+                continue;
+            }
 
             // Find variable definitions (left side of assignments)
             Matcher assignMatcher = ASSIGNMENT_PATTERN.matcher(line);
             if (assignMatcher.find()) {
-                String var = assignMatcher.group(1);
+                String fullVar = assignMatcher.group(1); // e.g., "a.i32"
+                String var = fullVar.split("\\.")[0]; // e.g., "a"
                 if (isLocalVariable(var)) {
                     firstDef.putIfAbsent(var, i);
-                    allUses.putIfAbsent(var, new HashSet<>());
+                    lastUse.put(var, i); // A variable is "used" when it's defined
                 }
             }
 
-            // Find variable uses (right side of assignments and in expressions)
-            Matcher varMatcher = VAR_PATTERN.matcher(line);
-            while (varMatcher.find()) {
-                String var = varMatcher.group(1);
-                if (isLocalVariable(var) && !isDefinedOnSameLine(line, var)) {
+            // Find variable uses by parsing the entire line
+            // Look for patterns like "varName.type" in expressions
+            Pattern varUsePattern = Pattern.compile("\\b([a-zA-Z_][a-zA-Z0-9_]*)\\.[a-zA-Z0-9_.]+");
+            Matcher varUseMatcher = varUsePattern.matcher(line);
+            while (varUseMatcher.find()) {
+                String var = varUseMatcher.group(1);
+                if (isLocalVariable(var) && !isBeingDefined(line, var)) {
                     lastUse.put(var, i);
-                    allUses.computeIfAbsent(var, k -> new HashSet<>()).add(i);
+                    firstDef.putIfAbsent(var, i);
                 }
             }
         }
 
-        // Build more accurate lifetime intervals
+        // Build lifetime intervals - a variable is live from its first definition to its last use
         for (String var : firstDef.keySet()) {
             Set<Integer> lifetime = new HashSet<>();
             int start = firstDef.get(var);
             int end = lastUse.getOrDefault(var, start);
 
-            // For more precise analysis: a variable is live from its definition
-            // until just before its last use (inclusive)
+            // A variable is live from definition until after its last use
             for (int i = start; i <= end; i++) {
                 lifetime.add(i);
-            }
-
-            // Special case: if variable is defined and used on same line,
-            // it's only live on that line
-            if (start == end && allUses.get(var).size() == 1) {
-                lifetime.clear();
-                lifetime.add(start);
             }
 
             lifetimes.put(var, lifetime);
@@ -194,12 +225,20 @@ public class RegisterAllocator {
     }
 
     /**
+     * Check if a variable is being defined (assigned to) on this line.
+     */
+    private boolean isBeingDefined(String line, String var) {
+        Pattern defPattern = Pattern.compile("^\\s*" + Pattern.quote(var) + "\\.[a-zA-Z0-9_.]+\\s*:=");
+        return defPattern.matcher(line).find();
+    }
+
+    /**
      * Check if a variable is being defined on the same line (left side of assignment).
      */
     private boolean isDefinedOnSameLine(String line, String var) {
         Matcher assignMatcher = ASSIGNMENT_PATTERN.matcher(line);
         if (assignMatcher.find()) {
-            String definedVar = assignMatcher.group(1);
+            String definedVar = assignMatcher.group(1).split("\\.")[0];
             return var.equals(definedVar);
         }
         return false;
@@ -215,27 +254,30 @@ public class RegisterAllocator {
             graph.put(var, new HashSet<>());
         }
 
-        // Two variables interfere if their lifetimes overlap
-        for (String var1 : lifetimes.keySet()) {
-            for (String var2 : lifetimes.keySet()) {
-                if (!var1.equals(var2)) {
-                    Set<Integer> lifetime1 = lifetimes.get(var1);
-                    Set<Integer> lifetime2 = lifetimes.get(var2);
+        // Two variables interfere if their lifetimes overlap AND they can't be coalesced
+        List<String> variables = new ArrayList<>(lifetimes.keySet());
+        for (int i = 0; i < variables.size(); i++) {
+            for (int j = i + 1; j < variables.size(); j++) {
+                String var1 = variables.get(i);
+                String var2 = variables.get(j);
 
-                    // Check for overlap, but be more precise about interference
-                    boolean interfere = false;
-                    for (Integer line : lifetime1) {
-                        if (lifetime2.contains(line)) {
-                            // Additional check: variables don't interfere if one dies
-                            // as the other is born on the same line
-                            if (!isSequentialDefUse(line, var1, var2, lifetimes)) {
-                                interfere = true;
-                                break;
-                            }
-                        }
+                Set<Integer> lifetime1 = lifetimes.get(var1);
+                Set<Integer> lifetime2 = lifetimes.get(var2);
+
+                // Check for overlap
+                boolean hasOverlap = false;
+                for (Integer line : lifetime1) {
+                    if (lifetime2.contains(line)) {
+                        hasOverlap = true;
+                        break;
                     }
+                }
 
-                    if (interfere) {
+                if (hasOverlap) {
+                    // Check if variables can be coalesced (one dies as other is born)
+                    boolean canCoalesce = canCoalesceVariables(var1, var2, lifetimes);
+
+                    if (!canCoalesce) {
                         graph.get(var1).add(var2);
                         graph.get(var2).add(var1);
                     }
@@ -244,6 +286,41 @@ public class RegisterAllocator {
         }
 
         return graph;
+    }
+
+    /**
+     * Check if two variables can be coalesced (share the same register).
+     * This happens in cases like: a = 0; b = a; where a dies and b is born.
+     */
+    private boolean canCoalesceVariables(String var1, String var2, Map<String, Set<Integer>> lifetimes) {
+        Set<Integer> lifetime1 = lifetimes.get(var1);
+        Set<Integer> lifetime2 = lifetimes.get(var2);
+
+        if (lifetime1.isEmpty() || lifetime2.isEmpty()) {
+            return false;
+        }
+
+        // For simple sequential assignments like a=0; b=a; c=b; d=c;
+        // Variables can often be coalesced if their lifetimes barely overlap
+
+        Integer var1End = Collections.max(lifetime1);
+        Integer var2Start = Collections.min(lifetime2);
+        Integer var1Start = Collections.min(lifetime1);
+        Integer var2End = Collections.max(lifetime2);
+
+        // Check if var1 ends when var2 starts (sequential pattern)
+        boolean sequential1 = var1End.equals(var2Start) || var1End + 1 == var2Start;
+
+        // Check if var2 ends when var1 starts (reverse sequential)
+        boolean sequential2 = var2End.equals(var1Start) || var2End + 1 == var1Start;
+
+        // Check overlap - if they only overlap at one point and are sequential, they can coalesce
+        Set<Integer> overlap = new HashSet<>(lifetime1);
+        overlap.retainAll(lifetime2);
+
+        boolean minimalOverlap = overlap.size() <= 1;
+
+        return (sequential1 || sequential2) && minimalOverlap;
     }
 
     /**
@@ -262,51 +339,45 @@ public class RegisterAllocator {
     }
 
     /**
-     * Performs graph coloring with parameter preference.
+     * Performs graph coloring with parameter preference and minimum register usage.
      */
     private Map<String, Integer> performGraphColoring(Map<String, Set<String>> interferenceGraph,
                                                       Set<String> parameters) {
         Map<String, Integer> allocation = new HashMap<>();
-        Set<String> uncolored = new HashSet<>(interferenceGraph.keySet());
+        List<String> allVars = new ArrayList<>(interferenceGraph.keySet());
 
-        // Allocate parameters first to maintain calling convention
-        int nextRegister = 0;
-        for (String param : parameters) {
-            if (uncolored.contains(param)) {
-                allocation.put(param, nextRegister++);
-                uncolored.remove(param);
-            }
-        }
+        // Sort variables by priority: parameters first, then by degree (most constrained first)
+        allVars.sort((v1, v2) -> {
+            boolean v1IsParam = parameters.contains(v1);
+            boolean v2IsParam = parameters.contains(v2);
 
-        // Simple greedy coloring algorithm for remaining variables
-        while (!uncolored.isEmpty()) {
-            // Find variable with minimum degree (fewest interferences)
-            String minVar = null;
-            int minDegree = Integer.MAX_VALUE;
+            if (v1IsParam && !v2IsParam) return -1;
+            if (!v1IsParam && v2IsParam) return 1;
 
-            for (String var : uncolored) {
-                long degree = interferenceGraph.get(var).stream().filter(uncolored::contains).count();
-                if (degree < minDegree) {
-                    minDegree = (int) degree;
-                    minVar = var;
-                }
-            }
+            // Both are params or both are locals - sort by interference degree
+            int v1Degree = interferenceGraph.get(v1).size();
+            int v2Degree = interferenceGraph.get(v2).size();
+            return Integer.compare(v2Degree, v1Degree); // Higher degree first
+        });
 
-            // Assign lowest available color/register
+        // Assign registers
+        for (String var : allVars) {
             Set<Integer> usedColors = new HashSet<>();
-            for (String neighbor : interferenceGraph.get(minVar)) {
+
+            // Check what colors/registers are used by interfering variables
+            for (String neighbor : interferenceGraph.get(var)) {
                 if (allocation.containsKey(neighbor)) {
                     usedColors.add(allocation.get(neighbor));
                 }
             }
 
+            // Find the lowest available color/register
             int color = 0;
             while (usedColors.contains(color)) {
                 color++;
             }
 
-            allocation.put(minVar, color);
-            uncolored.remove(minVar);
+            allocation.put(var, color);
         }
 
         return allocation;
@@ -323,8 +394,13 @@ public class RegisterAllocator {
             String modifiedLine = line;
 
             // Replace variable names with register names, but preserve type suffixes
+            // Don't replace "this" since it's handled specially in OLLIR
             for (Map.Entry<String, Integer> entry : allocation.entrySet()) {
                 String oldVar = entry.getKey();
+                if (oldVar.equals("this")) {
+                    continue; // Skip "this" - it's not a local variable
+                }
+
                 String newVar = "r" + entry.getValue();
 
                 // Use word boundaries to avoid partial replacements
