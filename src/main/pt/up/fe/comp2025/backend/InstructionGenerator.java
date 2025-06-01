@@ -559,7 +559,7 @@ public class InstructionGenerator {
         var code = new StringBuilder();
 
         // Handle boolean NOT operation
-        if (opType == OperationType.NOT) {
+        if (opType == OperationType.NOT || opType == OperationType.NOTB) {
             code.append(mainGenerator.apply(unaryOp.getOperand()));
 
             // Logical NOT: flip 0 to 1 and 1 to 0
@@ -575,6 +575,7 @@ public class InstructionGenerator {
 
             return code.toString();
         }
+
 
         throw new NotImplementedException("Unary operation: " + opType);
     }
