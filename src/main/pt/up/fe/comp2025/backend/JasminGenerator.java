@@ -9,10 +9,6 @@ import pt.up.fe.specs.util.classmap.FunctionClassMap;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Main Jasmin code generator that orchestrates the generation process.
- * Delegates specific generation tasks to specialized classes.
- */
 public class JasminGenerator {
 
     private static final String NL = "\n";
@@ -22,6 +18,7 @@ public class JasminGenerator {
     private String code;
     private Method currentMethod;
 
+    // Helper components
     private final JasminUtils types;
     private final ClassGenerator classGenerator;
     private final MethodGenerator methodGenerator;
@@ -34,27 +31,29 @@ public class JasminGenerator {
         this.code = null;
         this.currentMethod = null;
 
+        // Initialize helper components
         this.types = new JasminUtils(ollirResult);
         this.classGenerator = new ClassGenerator(ollirResult, this);
         this.methodGenerator = new MethodGenerator(this, types);
         this.instructionGenerator = new InstructionGenerator(this, types);
 
+        // Set up code generation dispatch table
         this.generators = new FunctionClassMap<>();
         setupGenerators();
     }
 
+    // Register generators for different OLLIR node types
     private void setupGenerators() {
         generators.put(ClassUnit.class, this::generateClassUnit);
         generators.put(Method.class, this::generateMethod);
 
-        // Register all instruction generators
+        // Register instruction generators
         instructionGenerator.registerInstructionGenerators(generators);
     }
 
+    // Main dispatch method for code generation
     public String apply(TreeNode node) {
         var code = new StringBuilder();
-        // Print the corresponding OLLIR code as a comment (optional)
-        // code.append("; ").append(node).append(NL);
         code.append(generators.apply(node));
         return code.toString();
     }
@@ -63,15 +62,15 @@ public class JasminGenerator {
         return reports;
     }
 
+    // Build complete Jasmin code
     public String build() {
-        // This way, build is idempotent
         if (code == null) {
             code = apply(ollirResult.getOllirClass());
         }
         return code;
     }
 
-    // Getters for other classes to access shared state
+    // Track current method for context-dependent generation
     public Method getCurrentMethod() {
         return currentMethod;
     }
@@ -84,15 +83,12 @@ public class JasminGenerator {
         return ollirResult;
     }
 
-    public JasminUtils getTypes() {
-        return types;
-    }
-
-    // Delegate to specialized generators
+    // Delegate class generation to ClassGenerator
     private String generateClassUnit(ClassUnit classUnit) {
         return classGenerator.generate(classUnit);
     }
 
+    // Delegate method generation to MethodGenerator
     private String generateMethod(Method method) {
         return methodGenerator.generate(method);
     }

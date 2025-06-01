@@ -7,14 +7,8 @@ import org.specs.comp.ollir.type.*;
 import pt.up.fe.specs.util.classmap.FunctionClassMap;
 import pt.up.fe.specs.util.exceptions.NotImplementedException;
 
-import java.lang.reflect.Method;
 import java.util.List;
 
-/**
- * Handles generation of all types of instructions including arithmetic,
- * literals, control flow, memory operations, and method calls.
- * Properly handles array operations.
- */
 public class InstructionGenerator {
 
     private static final String NL = "\n";
@@ -27,40 +21,29 @@ public class InstructionGenerator {
         this.types = types;
     }
 
+    // Register all instruction type generators with the main generator
     public void registerInstructionGenerators(FunctionClassMap<TreeNode, String> generators) {
-
-        // Assignment and basic operations
         generators.put(AssignInstruction.class, this::generateAssign);
         generators.put(SingleOpInstruction.class, this::generateSingleOp);
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
         generators.put(UnaryOpInstruction.class, this::generateUnaryOp);
-
-        // Literals and operands
         generators.put(LiteralElement.class, this::generateLiteral);
         generators.put(Operand.class, this::generateOperand);
-
-        // Control flow
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(SingleOpCondInstruction.class, this::generateSingleOpCond);
         generators.put(GotoInstruction.class, this::generateGoto);
         generators.put(OpCondInstruction.class, this::generateOpCond);
-
-        // Memory operations
         generators.put(NewInstruction.class, this::generateNew);
         generators.put(PutFieldInstruction.class, this::generatePutField);
         generators.put(GetFieldInstruction.class, this::generateGetField);
         generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
-
-        // Method calls
         generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
         generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
     }
 
-    // ========== ASSIGNMENT OPERATIONS ==========
-
     public String generateAssign(AssignInstruction assign) {
-        // Check for increment/decrement optimizations first
+        // Try increment optimization first (i++ becomes iinc)
         String optimized = tryIncrementOptimization(assign);
         if (optimized != null) {
             return optimized;
@@ -68,29 +51,25 @@ public class InstructionGenerator {
 
         var code = new StringBuilder();
 
-        // Check if this is an array assignment by examining the destination
+        // Handle array assignments specially
         if (isArrayAssignment(assign)) {
             return generateArrayStore(assign);
         }
 
-        // Regular assignment
+        // Standard assignment: evaluate RHS then store in LHS
         code.append(mainGenerator.apply(assign.getRhs()));
         code.append(generateStore(assign.getDest()));
 
         return code.toString();
     }
 
+    // Check if this is an array element assignment
     private boolean isArrayAssignment(AssignInstruction assign) {
-        // Check if destination represents an array access
         Element dest = assign.getDest();
-
-        // Use reflection to check for ArrayOperand or similar
         String className = dest.getClass().getSimpleName();
         if (className.contains("Array")) {
             return true;
         }
-
-        // Check by examining the toString representation
         String destStr = dest.toString();
         return destStr.contains("[") && destStr.contains("]") && destStr.contains(".i32");
     }
@@ -99,16 +78,13 @@ public class InstructionGenerator {
         return parseArrayAssignmentFromString(assign);
     }
 
+    // Parse array assignment from string representation (array[index] = value)
     private String parseArrayAssignmentFromString(AssignInstruction assign) {
         var code = new StringBuilder();
         String destStr = assign.getDest().toString();
 
-        // Parse ArrayOperand pattern like "ArrayOperand: a[Operand: temp1.INT32].INT32"
         if (destStr.startsWith("ArrayOperand: ")) {
-            // Remove "ArrayOperand: " prefix
             String arrayExpr = destStr.substring("ArrayOperand: ".length());
-
-            // Parse "a[Operand: temp1.INT32].INT32"
             int bracketStart = arrayExpr.indexOf('[');
             int bracketEnd = arrayExpr.lastIndexOf(']');
 
@@ -116,18 +92,16 @@ public class InstructionGenerator {
                 String arrayName = arrayExpr.substring(0, bracketStart).trim();
                 String indexPart = arrayExpr.substring(bracketStart + 1, bracketEnd);
 
-                // Extract index variable name from "Operand: temp1.INT32"
                 String indexName = null;
                 if (indexPart.startsWith("Operand: ")) {
                     String indexStr = indexPart.substring("Operand: ".length());
                     if (indexStr.contains(".")) {
-                        indexName = indexStr.split("\\.")[0]; // Remove type suffix
+                        indexName = indexStr.split("\\.")[0];
                     } else {
                         indexName = indexStr;
                     }
                 }
 
-                // Get variable table
                 var varTable = mainGenerator.getCurrentMethod().getVarTable();
 
                 if (arrayName != null && indexName != null &&
@@ -143,16 +117,15 @@ public class InstructionGenerator {
                         code.append("aload ").append(arrayReg).append(NL);
                     }
 
-                    // Load index
+                    // Load array index
                     if (indexReg >= 0 && indexReg <= 3) {
                         code.append("iload_").append(indexReg).append(NL);
                     } else {
                         code.append("iload ").append(indexReg).append(NL);
                     }
 
-                    // Load value
+                    // Load value to store
                     code.append(mainGenerator.apply(assign.getRhs()));
-
                     // Store in array
                     code.append("iastore").append(NL);
 
@@ -161,17 +134,15 @@ public class InstructionGenerator {
             }
         }
 
-        // If we get here, something went wrong - print debug info
-        System.err.println("Array assignment fallback failed for: " + destStr);
-
-        // Ultimate fallback - regular assignment (this will cause the VerifyError)
+        // Fallback to standard assignment
         code.append(mainGenerator.apply(assign.getRhs()));
         code.append(generateStore(assign.getDest()));
         return code.toString();
     }
 
+    // Optimize simple increment/decrement operations to use iinc instruction
     private String tryIncrementOptimization(AssignInstruction assign) {
-        // Pattern 1: Direct increment/decrement: x = x + 1 or x = x - 1
+        // Pattern: var = var + 1 or var = var - 1
         if (assign.getRhs() instanceof BinaryOpInstruction binOp &&
                 binOp.getLeftOperand() instanceof Operand left &&
                 binOp.getRightOperand() instanceof LiteralElement right &&
@@ -185,12 +156,11 @@ public class InstructionGenerator {
             }
         }
 
-        // Pattern 2: Two-instruction sequence optimization: y = x + 1; x = y;
+        // Pattern: temp = var + 1; var = temp (more complex increment pattern)
         if (assign.getDest() instanceof Operand dest &&
                 assign.getRhs() instanceof SingleOpInstruction rhsInst &&
                 rhsInst.getSingleOperand() instanceof Operand rhsOp) {
 
-            // Look for the previous instruction
             List<Instruction> instructions = mainGenerator.getCurrentMethod().getInstructions();
             int index = instructions.indexOf(assign);
 
@@ -214,13 +184,13 @@ public class InstructionGenerator {
             }
         }
 
-        return null; // No optimization possible
+        return null;
     }
 
-    // Helper method to determine increment/decrement delta
+    // Get the delta value for increment optimization (+1 or -1)
     private int getIncrementDelta(OperationType opType, String literal) {
         if (!literal.equals("1")) {
-            return 0; // Only optimize for increment/decrement by 1
+            return 0;
         }
 
         return switch (opType) {
@@ -230,9 +200,10 @@ public class InstructionGenerator {
         };
     }
 
+    // Generate store instruction based on variable type and register number
     private String generateStore(Element lhs) {
         if (!(lhs instanceof Operand operand)) {
-            return ""; // Array operations handled elsewhere
+            return "";
         }
 
         var reg = mainGenerator.getCurrentMethod().getVarTable().get(operand.getName());
@@ -243,6 +214,7 @@ public class InstructionGenerator {
             switch (builtinType.getKind()) {
                 case INT32:
                 case BOOLEAN:
+                    // Use optimized form for registers 0-3
                     return (regNum >= 0 && regNum <= 3) ?
                             "istore_" + regNum + NL : "istore " + regNum + NL;
                 case STRING:
@@ -259,19 +231,10 @@ public class InstructionGenerator {
         }
     }
 
-    // ========== SINGLE OPERATIONS ==========
-
     public String generateSingleOp(SingleOpInstruction singleOp) {
         Element operand = singleOp.getSingleOperand();
 
-        // DEBUG: Check what we're loading
-        System.out.println("=== SINGLEOP DEBUG ===");
-        System.out.println("Operand class: " + operand.getClass().getSimpleName());
-        System.out.println("Operand: " + operand);
-        System.out.println("Is array access: " + isArrayAccess(operand));
-        System.out.println("=====================");
-
-        // Check if this is an array access
+        // Handle array access specially
         if (isArrayAccess(operand)) {
             return generateArrayLoad(operand);
         }
@@ -279,8 +242,8 @@ public class InstructionGenerator {
         return mainGenerator.apply(operand);
     }
 
+    // Check if this element represents an array access
     private boolean isArrayAccess(Element element) {
-        // Check if element represents an array access
         String className = element.getClass().getSimpleName();
         if (className.contains("Array")) {
             return true;
@@ -294,16 +257,13 @@ public class InstructionGenerator {
         return parseArrayAccessFromString(element);
     }
 
+    // Parse array access from string representation (array[index])
     private String parseArrayAccessFromString(Element element) {
         var code = new StringBuilder();
         String elementStr = element.toString();
 
-        // Parse ArrayOperand pattern like "ArrayOperand: a[Operand: temp8.INT32].INT32"
         if (elementStr.startsWith("ArrayOperand: ")) {
-            // Remove "ArrayOperand: " prefix
             String arrayExpr = elementStr.substring("ArrayOperand: ".length());
-
-            // Parse "a[Operand: temp8.INT32].INT32"
             int bracketStart = arrayExpr.indexOf('[');
             int bracketEnd = arrayExpr.lastIndexOf(']');
 
@@ -311,18 +271,16 @@ public class InstructionGenerator {
                 String arrayName = arrayExpr.substring(0, bracketStart).trim();
                 String indexPart = arrayExpr.substring(bracketStart + 1, bracketEnd);
 
-                // Extract index variable name from "Operand: temp8.INT32"
                 String indexName = null;
                 if (indexPart.startsWith("Operand: ")) {
                     String indexStr = indexPart.substring("Operand: ".length());
                     if (indexStr.contains(".")) {
-                        indexName = indexStr.split("\\.")[0]; // Remove type suffix
+                        indexName = indexStr.split("\\.")[0];
                     } else {
                         indexName = indexStr;
                     }
                 }
 
-                // Get variable table
                 var varTable = mainGenerator.getCurrentMethod().getVarTable();
 
                 if (arrayName != null && indexName != null &&
@@ -334,49 +292,47 @@ public class InstructionGenerator {
                     // Load array reference
                     code.append("aload ").append(arrayReg).append(NL);
 
-                    // Load index
+                    // Load array index
                     if (indexReg >= 0 && indexReg <= 3) {
                         code.append("iload_").append(indexReg).append(NL);
                     } else {
                         code.append("iload ").append(indexReg).append(NL);
                     }
 
-                    // Load from array
+                    // Load array element
                     code.append("iaload").append(NL);
-
                     return code.toString();
                 }
             }
         }
 
-        // Ultimate fallback - treat as regular operand
         return mainGenerator.apply(element);
     }
-    // ========== REST OF THE METHODS (unchanged) ==========
 
     public String generateBinaryOp(BinaryOpInstruction binaryOp) {
         var opType = binaryOp.getOperation().getOpType();
 
-        // Handle special cases
+        // Special handling for logical AND
         if (opType == OperationType.AND) {
             return generateLogicalAnd(binaryOp);
         }
 
+        // Special handling for less than comparison
         if (opType == OperationType.LTH) {
             return generateLessThan(binaryOp);
         }
 
-        // Handle comparison operations that result in boolean values
+        // Handle comparison operations
         if (isComparisonOperation(opType)) {
             return generateComparison(binaryOp);
         }
 
-        // Handle regular arithmetic operations
+        // Standard arithmetic operations
         var code = new StringBuilder();
         code.append(mainGenerator.apply(binaryOp.getLeftOperand()));
         code.append(mainGenerator.apply(binaryOp.getRightOperand()));
 
-        var typePrefix = "i";
+        var typePrefix = "i"; // Integer operations
         var op = switch (opType) {
             case ADD -> "add";
             case SUB -> "sub";
@@ -389,12 +345,14 @@ public class InstructionGenerator {
         return code.toString();
     }
 
+    // Check if operation is a comparison
     private boolean isComparisonOperation(OperationType opType) {
         return opType == OperationType.LTH || opType == OperationType.GTH ||
                 opType == OperationType.LTE || opType == OperationType.GTE ||
                 opType == OperationType.EQ || opType == OperationType.NEQ;
     }
 
+    // Generate comparison operations that return boolean values
     private String generateComparison(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
         var opType = binaryOp.getOperation().getOpType();
@@ -402,6 +360,7 @@ public class InstructionGenerator {
         code.append(mainGenerator.apply(binaryOp.getLeftOperand()));
         code.append(mainGenerator.apply(binaryOp.getRightOperand()));
 
+        // Generate unique labels for each comparison
         String trueLabel = "CMP_TRUE_" + System.nanoTime();
         String endLabel = "CMP_END_" + System.nanoTime();
 
@@ -415,11 +374,12 @@ public class InstructionGenerator {
             default -> throw new NotImplementedException("Comparison: " + opType);
         };
 
+        // Jump to true label if condition is met, otherwise push false
         code.append(jumpInst).append(" ").append(trueLabel).append(NL);
-        code.append("iconst_0").append(NL); // false
+        code.append("iconst_0").append(NL);  // false
         code.append("goto ").append(endLabel).append(NL);
         code.append(trueLabel).append(":").append(NL);
-        code.append("iconst_1").append(NL); // true
+        code.append("iconst_1").append(NL);  // true
         code.append(endLabel).append(":").append(NL);
 
         return code.toString();
@@ -429,30 +389,30 @@ public class InstructionGenerator {
         var opType = unaryOp.getOperation().getOpType();
         var code = new StringBuilder();
 
-        // Handle boolean NOT operation
+        // Handle logical NOT operation
         if (opType == OperationType.NOT || opType == OperationType.NOTB) {
             code.append(mainGenerator.apply(unaryOp.getOperand()));
 
-            // Logical NOT: flip 0 to 1 and 1 to 0
             String trueLabel = "NOT_TRUE_" + System.nanoTime();
             String endLabel = "NOT_END_" + System.nanoTime();
 
-            code.append("ifeq ").append(trueLabel).append(NL); // if operand == 0, jump to true
-            code.append("iconst_0").append(NL); // operand was 1, result is 0
+            // If operand is 0 (false), jump to true label
+            code.append("ifeq ").append(trueLabel).append(NL);
+            code.append("iconst_0").append(NL);  // NOT true = false
             code.append("goto ").append(endLabel).append(NL);
             code.append(trueLabel).append(":").append(NL);
-            code.append("iconst_1").append(NL); // operand was 0, result is 1
+            code.append("iconst_1").append(NL);  // NOT false = true
             code.append(endLabel).append(":").append(NL);
 
             return code.toString();
         }
 
-
         throw new NotImplementedException("Unary operation: " + opType);
     }
 
+    // Generate logical AND with short-circuit evaluation
     private String generateLogicalAnd(BinaryOpInstruction binaryOp) {
-        // IMPORTANT: Constant folding for boolean literals
+        // Constant folding optimization
         if (binaryOp.getLeftOperand() instanceof LiteralElement left &&
                 binaryOp.getRightOperand() instanceof LiteralElement right) {
 
@@ -463,41 +423,44 @@ public class InstructionGenerator {
             return result ? "iconst_1" + NL : "iconst_0" + NL;
         }
 
-        // Check if left operand is a constant false - short circuit to false
+        // Short-circuit: if left is false, result is false
         if (binaryOp.getLeftOperand() instanceof LiteralElement left && !isTrue(left.getLiteral())) {
             return "iconst_0" + NL;
         }
 
-        // Check if left operand is constant true - result is just the right operand
+        // Short-circuit: if left is true, result is right operand
         if (binaryOp.getLeftOperand() instanceof LiteralElement left && isTrue(left.getLiteral())) {
             return mainGenerator.apply(binaryOp.getRightOperand());
         }
 
-        // Generate full short-circuit evaluation for non-constant cases
+        // Standard short-circuit AND evaluation
         var code = new StringBuilder();
         String falseLabel = "AND_FALSE_" + System.nanoTime();
         String endLabel = "AND_END_" + System.nanoTime();
 
         code.append(mainGenerator.apply(binaryOp.getLeftOperand()));
-        code.append("ifeq ").append(falseLabel).append(NL);
+        code.append("ifeq ").append(falseLabel).append(NL);  // If left is false, jump to false
         code.append(mainGenerator.apply(binaryOp.getRightOperand()));
-        code.append("ifeq ").append(falseLabel).append(NL);
-        code.append("iconst_1").append(NL);
+        code.append("ifeq ").append(falseLabel).append(NL);  // If right is false, jump to false
+        code.append("iconst_1").append(NL);  // Both true
         code.append("goto ").append(endLabel).append(NL);
         code.append(falseLabel).append(":").append(NL);
-        code.append("iconst_0").append(NL);
+        code.append("iconst_0").append(NL);  // One or both false
         code.append(endLabel).append(":").append(NL);
         return code.toString();
     }
 
+    // Check if a literal represents true
     private boolean isTrue(String literal) {
         return "true".equals(literal) || "1".equals(literal);
     }
 
+    // Optimized less than comparison
     private String generateLessThan(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
         var leftCode = mainGenerator.apply(binaryOp.getLeftOperand());
 
+        // Optimization: comparison with zero uses iflt instead of if_icmplt
         if (binaryOp.getRightOperand() instanceof LiteralElement lit &&
                 lit.getLiteral().equals("0")) {
 
@@ -514,6 +477,7 @@ public class InstructionGenerator {
             return code.toString();
         }
 
+        // Standard two-operand comparison
         var rightCode = mainGenerator.apply(binaryOp.getRightOperand());
         String trueLabel = "LTH_TRUE_" + System.nanoTime();
         String endLabel = "LTH_END_" + System.nanoTime();
@@ -529,19 +493,17 @@ public class InstructionGenerator {
         return code.toString();
     }
 
-    // ========== LITERALS AND OPERANDS ==========
-
     public String generateLiteral(LiteralElement literal) {
         String value = literal.getLiteral().replace("\"", "");
 
-        // Handle boolean literals first
+        // Handle boolean literals
         if ("true".equals(value) || "1.bool".equals(value) || "1.BOOLEAN".equals(value)) {
             return "iconst_1" + NL;
         } else if ("false".equals(value) || "0.bool".equals(value) || "0.BOOLEAN".equals(value)) {
             return "iconst_0" + NL;
         }
 
-        // Handle typed literals (remove type suffix)
+        // Handle typed literals (value.type format)
         if (value.contains(".")) {
             String[] parts = value.split("\\.");
             if (parts.length > 1) {
@@ -556,11 +518,10 @@ public class InstructionGenerator {
             }
         }
 
-        // Try to parse as integer
+        // Handle integer literals with optimal bytecode
         try {
             int intValue = Integer.parseInt(value);
 
-            // Use specialized iconst instructions for common values
             return switch (intValue) {
                 case -1 -> "iconst_m1" + NL;
                 case 0 -> "iconst_0" + NL;
@@ -570,17 +531,18 @@ public class InstructionGenerator {
                 case 4 -> "iconst_4" + NL;
                 case 5 -> "iconst_5" + NL;
                 default -> {
+                    // Use most efficient instruction for the value range
                     if (intValue >= -128 && intValue <= 127) {
-                        yield "bipush " + intValue + NL;
+                        yield "bipush " + intValue + NL;  // 1-byte operand
                     } else if (intValue >= -32768 && intValue <= 32767) {
-                        yield "sipush " + intValue + NL;
+                        yield "sipush " + intValue + NL;  // 2-byte operand
                     } else {
-                        yield "ldc " + intValue + NL;
+                        yield "ldc " + intValue + NL;     // constant pool
                     }
                 }
             };
         } catch (NumberFormatException e) {
-            // Handle string literals
+            // Non-integer literal, use constant pool
             return "ldc " + literal.getLiteral() + NL;
         }
     }
@@ -590,11 +552,12 @@ public class InstructionGenerator {
         var type = operand.getType();
         int regNum = reg.getVirtualReg();
 
+        // Generate load instruction based on type
         if (type instanceof BuiltinType builtinType) {
             switch (builtinType.getKind()) {
                 case INT32:
                 case BOOLEAN:
-                    // Both int and boolean use iload/istore
+                    // Use optimized form for registers 0-3
                     return (regNum >= 0 && regNum <= 3) ?
                             "iload_" + regNum + NL : "iload " + regNum + NL;
                 case STRING:
@@ -611,8 +574,6 @@ public class InstructionGenerator {
         }
     }
 
-    // ========== CONTROL FLOW ==========
-
     public String generateReturn(ReturnInstruction returnInst) {
         var code = new StringBuilder();
 
@@ -622,7 +583,7 @@ public class InstructionGenerator {
             );
             code.append(mainGenerator.apply(value));
 
-            // Determine return instruction based on type
+            // Choose return instruction based on return type
             Type returnType = value.getType();
             if (returnType instanceof BuiltinType builtinType) {
                 switch (builtinType.getKind()) {
@@ -638,6 +599,7 @@ public class InstructionGenerator {
                 code.append("areturn").append(NL);
             }
         } else {
+            // Void return
             code.append("return").append(NL);
         }
 
@@ -647,24 +609,21 @@ public class InstructionGenerator {
     public String generateSingleOpCond(SingleOpCondInstruction cond) {
         Instruction condition = cond.getCondition();
 
-        // Handle boolean literal conditions
+        // Optimize constant conditions
         if (condition instanceof SingleOpInstruction singleOp) {
             Element operand = singleOp.getSingleOperand();
             if (operand instanceof LiteralElement literal) {
                 String value = literal.getLiteral();
 
-                // Check for boolean literals
                 if (value.equals("1.BOOLEAN") || value.equals("true")) {
-                    // Always jump
-                    return "goto " + cond.getLabel() + NL;
+                    return "goto " + cond.getLabel() + NL;  // Always jump
                 } else if (value.equals("0.BOOLEAN") || value.equals("false")) {
-                    // Never jump - return empty string
-                    return "";
+                    return "";  // Never jump
                 }
             }
         }
 
-        // Default behavior for non-literal conditions
+        // Standard conditional jump (jump if not zero)
         return mainGenerator.apply(condition) + "ifne " + cond.getLabel() + NL;
     }
 
@@ -676,27 +635,24 @@ public class InstructionGenerator {
         StringBuilder code = new StringBuilder();
         Instruction condition = cond.getCondition();
 
-        // SPECIAL CASE: Handle boolean literal conditions directly
+        // Optimize constant conditions
         if (condition instanceof SingleOpInstruction singleOp) {
             Element operand = singleOp.getSingleOperand();
             if (operand instanceof LiteralElement literal) {
                 String value = literal.getLiteral();
 
-                // Check for boolean literals
                 if (value.equals("1.bool") || value.equals("true")) {
-                    // Always jump
                     return "goto " + cond.getLabel() + NL;
                 } else if (value.equals("0.bool") || value.equals("false")) {
-                    // Never jump - return empty string
                     return "";
                 }
             }
         }
 
+        // Handle binary comparison operations
         if (condition instanceof BinaryOpInstruction binOp) {
             var opType = binOp.getOperation().getOpType();
 
-            // For comparison operations, we can optimize by using direct comparisons
             if (isComparisonOperation(opType)) {
                 code.append(mainGenerator.apply(binOp.getLeftOperand()));
                 code.append(mainGenerator.apply(binOp.getRightOperand()));
@@ -716,9 +672,8 @@ public class InstructionGenerator {
                 return code.toString();
             }
 
-            // Special handling for boolean comparisons with literals
+            // Handle equality/inequality with boolean literals
             if (opType == OperationType.EQ || opType == OperationType.NEQ) {
-                // Check if we're comparing with a boolean literal
                 if (binOp.getRightOperand() instanceof LiteralElement rightLit) {
                     String literal = rightLit.getLiteral();
                     if ("true".equals(literal) || "1".equals(literal) ||
@@ -729,6 +684,7 @@ public class InstructionGenerator {
                         boolean isTrue = "true".equals(literal) || "1".equals(literal);
                         boolean isEquals = opType == OperationType.EQ;
 
+                        // Choose appropriate branch instruction
                         if ((isTrue && isEquals) || (!isTrue && !isEquals)) {
                             code.append("ifne ").append(cond.getLabel()).append(NL);
                         } else {
@@ -739,7 +695,7 @@ public class InstructionGenerator {
                 }
             }
 
-            // For other binary operations (like AND, OR), evaluate and test result
+            // Default: evaluate condition and jump if true
             code.append(mainGenerator.apply(binOp));
             code.append("ifne ").append(cond.getLabel()).append(NL);
             return code.toString();
@@ -749,23 +705,21 @@ public class InstructionGenerator {
                 "OpCondInstruction not supported for condition type: " + condition.getClass());
     }
 
-    // ========== MEMORY OPERATIONS ==========
-
     public String generateNew(NewInstruction newInst) {
         Type returnType = newInst.getReturnType();
 
+        // Handle array creation
         if (returnType instanceof ArrayType arrayType) {
-            // Handle array creation
             Type elementType = arrayType.getElementType();
 
-            // Generate code to load the size first
             var code = new StringBuilder();
+            // Generate size arguments
             for (Element arg : newInst.getArguments()) {
                 code.append(mainGenerator.apply(arg));
             }
 
-            // For primitive arrays, use the primitive type code
             if (elementType instanceof BuiltinType builtinType) {
+                // Primitive array creation
                 String primitiveCode = switch (builtinType.getKind()) {
                     case INT32 -> "int";
                     case BOOLEAN -> "boolean";
@@ -773,9 +727,8 @@ public class InstructionGenerator {
                 };
                 code.append("newarray ").append(primitiveCode).append(NL);
             } else {
-                // For object arrays, use anewarray
+                // Object array creation
                 String jasminType = types.getJasminType(elementType);
-                // Remove the L and ; wrapper for anewarray
                 if (jasminType.startsWith("L") && jasminType.endsWith(";")) {
                     jasminType = jasminType.substring(1, jasminType.length() - 1);
                 }
@@ -784,7 +737,7 @@ public class InstructionGenerator {
 
             return code.toString();
         } else {
-            // Handle regular object creation
+            // Object creation
             String jasminClassName = extractClassName(returnType.toString());
             return "new " + jasminClassName + NL;
         }
@@ -793,13 +746,16 @@ public class InstructionGenerator {
     public String generatePutField(PutFieldInstruction putField) {
         StringBuilder code = new StringBuilder();
 
+        // Load object reference and value to store
         code.append(mainGenerator.apply(putField.getObject()));
         code.append(mainGenerator.apply(putField.getValue()));
 
+        // Extract field information
         String className = extractClassName(putField.getObject().getType().toString());
         String fieldName = putField.getField().getName();
         String jasminType = types.getJasminType(putField.getValue().getType());
 
+        // Generate putfield instruction
         code.append("putfield ")
                 .append(className).append("/")
                 .append(fieldName).append(" ")
@@ -811,12 +767,15 @@ public class InstructionGenerator {
     public String generateGetField(GetFieldInstruction getField) {
         StringBuilder code = new StringBuilder();
 
+        // Load object reference
         code.append(mainGenerator.apply(getField.getObject()));
 
+        // Extract field information
         String className = extractClassName(getField.getObject().getType().toString());
         String fieldName = getField.getField().getName();
         String jasminType = types.getJasminType(getField.getFieldType());
 
+        // Generate getfield instruction
         code.append("getfield ")
                 .append(className).append("/")
                 .append(fieldName).append(" ")
@@ -827,28 +786,31 @@ public class InstructionGenerator {
 
     public String generateArrayLength(ArrayLengthInstruction arrayLength) {
         StringBuilder code = new StringBuilder();
+        // Load array reference and get its length
         code.append(mainGenerator.apply(arrayLength.getCaller()));
         code.append("arraylength").append(NL);
         return code.toString();
     }
 
-    // ========== METHOD CALLS ==========
-
     public String generateInvokeSpecial(InvokeSpecialInstruction invoke) {
         StringBuilder code = new StringBuilder();
 
+        // Load object reference (this)
         code.append(mainGenerator.apply(invoke.getCaller()));
 
+        // Load method arguments
         for (Element arg : invoke.getArguments()) {
             code.append(mainGenerator.apply(arg));
         }
 
+        // Determine class name
         String className = invoke.getSuperClass()
                 .orElse(invoke.getCaller().getType().toString());
         className = extractClassName(className);
 
         String methodName = extractMethodName(invoke.getMethodName());
 
+        // Build parameter type signature
         StringBuilder paramTypes = new StringBuilder();
         for (Element arg : invoke.getArguments()) {
             paramTypes.append(types.getJasminType(arg.getType()));
@@ -857,6 +819,7 @@ public class InstructionGenerator {
         String returnType = types.getJasminType(invoke.getReturnType());
         String methodSignature = "(" + paramTypes + ")" + returnType;
 
+        // Generate invokespecial instruction (for constructors and super calls)
         code.append("invokespecial ")
                 .append(className).append("/")
                 .append(methodName)
@@ -868,8 +831,10 @@ public class InstructionGenerator {
     public String generateInvokeVirtual(InvokeVirtualInstruction invoke) {
         StringBuilder code = new StringBuilder();
 
+        // Load object reference
         code.append(mainGenerator.apply(invoke.getCaller()));
 
+        // Load method arguments
         for (Element arg : invoke.getArguments()) {
             code.append(mainGenerator.apply(arg));
         }
@@ -878,6 +843,7 @@ public class InstructionGenerator {
         String className = extractClassName(invoke.getCaller().getType().toString());
         String returnType = types.getJasminType(invoke.getReturnType());
 
+        // Build parameter type signature
         StringBuilder paramTypes = new StringBuilder();
         for (Element arg : invoke.getArguments()) {
             paramTypes.append(types.getJasminType(arg.getType()));
@@ -885,6 +851,7 @@ public class InstructionGenerator {
 
         String methodSignature = "(" + paramTypes + ")" + returnType;
 
+        // Generate invokevirtual instruction (for instance method calls)
         code.append("invokevirtual ")
                 .append(className).append("/")
                 .append(methodName)
@@ -896,6 +863,7 @@ public class InstructionGenerator {
     public String generateInvokeStatic(InvokeStaticInstruction invoke) {
         StringBuilder code = new StringBuilder();
 
+        // Load method arguments (no object reference for static calls)
         for (Element arg : invoke.getArguments()) {
             code.append(mainGenerator.apply(arg));
         }
@@ -903,6 +871,7 @@ public class InstructionGenerator {
         String methodName = extractMethodName(invoke.getMethodName());
         String className = determineStaticClassName(invoke, methodName);
 
+        // Build parameter type signature
         StringBuilder paramTypes = new StringBuilder();
         for (Element arg : invoke.getArguments()) {
             paramTypes.append(types.getJasminType(arg.getType()));
@@ -911,6 +880,7 @@ public class InstructionGenerator {
         String returnType = types.getJasminType(invoke.getReturnType());
         String methodSignature = "(" + paramTypes + ")" + returnType;
 
+        // Generate invokestatic instruction
         code.append("invokestatic ")
                 .append(className).append("/")
                 .append(methodName)
@@ -919,19 +889,16 @@ public class InstructionGenerator {
         return code.toString();
     }
 
-    // ========== HELPER METHODS ==========
-
+    // Extract method name from various element formats
     private String extractMethodName(Element methodNameElement) {
         if (methodNameElement instanceof LiteralElement lit) {
             String literal = lit.getLiteral();
-            // Handle cases like "func.STRING" -> "func"
             if (literal.contains(".")) {
                 return literal.substring(0, literal.indexOf("."));
             }
             return literal;
         } else {
             String fullName = methodNameElement.toString();
-            // Handle cases like "LiteralElement: func.STRING" -> "func"
             if (fullName.contains(": ") && fullName.contains(".")) {
                 String afterColon = fullName.substring(fullName.indexOf(": ") + 2);
                 if (afterColon.contains(".")) {
@@ -945,17 +912,18 @@ public class InstructionGenerator {
         }
     }
 
+    // Determine class name for static method calls
     private String determineStaticClassName(InvokeStaticInstruction invoke, String methodName) {
-        // Handle ioPlus methods first
+        // Handle special I/O classes
         if (methodName.equals("printResult")) {
             return "ioPlus";
         }
 
-        // Special handling for io methods
         if (methodName.equals("print") || methodName.equals("println")) {
             return "io";
         }
 
+        // Extract class name from caller
         if (invoke.getCaller() instanceof LiteralElement lit) {
             String literal = lit.getLiteral();
             if (literal.startsWith("CLASS(") && literal.endsWith(")")) {
@@ -968,14 +936,13 @@ public class InstructionGenerator {
         }
     }
 
+    // Extract class name from type string, handling various formats
     private String extractClassName(String typeString) {
         String className = typeString;
 
-        // Handle THIS(ClassName) pattern
         if (className.startsWith("THIS(") && className.endsWith(")")) {
             className = className.substring(5, className.length() - 1);
         }
-        // Handle OBJECTREF(ClassName) pattern
         else if (className.startsWith("OBJECTREF(") && className.endsWith(")")) {
             className = className.substring(10, className.length() - 1);
         }

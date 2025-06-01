@@ -3,10 +3,6 @@ package pt.up.fe.comp2025.backend;
 import org.specs.comp.ollir.ClassUnit;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 
-/**
- * Handles generation of class-level Jasmin code including class declaration,
- * superclass, and default constructor.
- */
 public class ClassGenerator {
 
     private static final String NL = "\n";
@@ -22,11 +18,11 @@ public class ClassGenerator {
     public String generate(ClassUnit classUnit) {
         var code = new StringBuilder();
 
-        // Generate class name
+        // Generate class declaration
         var className = ollirResult.getOllirClass().getClassName();
         code.append(".class ").append(className).append(NL).append(NL);
 
-        // Support for 'extends' - check if class has a superclass
+        // Set superclass (default to Object if none specified)
         var fullSuperClass = "java/lang/Object";
         if (classUnit.getSuperClass() != null && !classUnit.getSuperClass().isEmpty()) {
             fullSuperClass = classUnit.getSuperClass().replace('.', '/');
@@ -37,10 +33,8 @@ public class ClassGenerator {
         // Generate default constructor
         code.append(generateDefaultConstructor(fullSuperClass));
 
-        // Generate code for all other methods
+        // Generate all methods except constructors
         for (var method : ollirResult.getOllirClass().getMethods()) {
-            // Ignore constructor, since there is always one constructor
-            // that receives no arguments, and has been already added previously
             if (method.isConstructMethod()) {
                 continue;
             }
@@ -50,9 +44,9 @@ public class ClassGenerator {
         return code.toString();
     }
 
+    // Creates a default constructor that calls superclass constructor
     private String generateDefaultConstructor(String superClass) {
         return """
-                ;default constructor
                 .method public <init>()V
                     aload_0
                     invokespecial %s/<init>()V
