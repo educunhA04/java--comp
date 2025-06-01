@@ -78,7 +78,7 @@ public class MethodGenerator {
     private String generateLimits(Method method) {
         var code = new StringBuilder();
 
-        // Calculate stack limit using built-in stack analysis
+        // Calculate stack limit using improved stack analysis
         int limitStack = estimateStackSize(method);
         code.append(TAB).append(".limit stack ").append(limitStack).append(NL);
 
@@ -94,123 +94,212 @@ public class MethodGenerator {
         return code.toString();
     }
 
-    // Stack Analysis Methods (integrated from StackAnalyzer)
+    // Improved Stack Analysis Methods
     private int estimateStackSize(Method method) {
-        // Simple approach: analyze the generated Jasmin code directly
-        int current = 0;
-        int max = 0;
+        int max = 2; // Start with a reasonable minimum
 
-        // Generate all instruction code first
+        // Generate all instruction code first to analyze
         StringBuilder allCode = new StringBuilder();
         for (var inst : method.getInstructions()) {
             allCode.append(mainGenerator.apply(inst));
         }
 
-        // Analyze each line of generated Jasmin code
         String[] lines = allCode.toString().split("\\n");
+        int current = 0;
+
         for (String line : lines) {
             line = line.trim();
-            if (line.isEmpty() || line.endsWith(":")) continue; // Skip empty lines and labels
+            if (line.isEmpty()) continue;
 
-            current = analyzeInstruction(line, current);
+            // Reset on labels (basic block boundaries)
+            if (line.endsWith(":")) {
+                current = 0;
+                continue;
+            }
+
+            int stackChange = getStackChange(line);
+            current += stackChange;
+
+            // Ensure stack never goes negative
+            current = Math.max(0, current);
             max = Math.max(max, current);
 
-            // Reset on basic block boundaries (after goto/return/conditional jumps)
+            // Reset after block terminators
             if (isBlockTerminator(line)) {
                 current = 0;
             }
         }
 
-        return Math.max(max, 1); // At least 1
+        // Be conservative but reasonable - cap at 15 for most methods
+        return Math.min(Math.max(max, 3), 15);
     }
 
-    private int analyzeInstruction(String line, int current) {
-        // Instructions that push to stack
-        if (isPushInstruction(line)) {
-            current++;
+    private int getStackChange(String instruction) {
+        String inst = instruction.trim();
+
+        // Constants and loads (push 1)
+        if (inst.startsWith("iconst") || inst.startsWith("bipush") ||
+                inst.startsWith("sipush") || inst.startsWith("ldc") ||
+                inst.startsWith("iload") || inst.startsWith("aload")) {
+            return 1;
         }
-        // Instructions that pop from stack
-        else if (isPopInstruction(line)) {
-            current--;
+
+        // Stores (pop 1)
+        if (inst.startsWith("istore") || inst.startsWith("astore")) {
+            return -1;
         }
-        // Binary operations (pop 2, push 1)
-        else if (isBinaryOperation(line)) {
-            current--;
+
+        // Binary arithmetic operations (pop 2, push 1)
+        if (inst.startsWith("iadd") || inst.startsWith("isub") ||
+                inst.startsWith("imul") || inst.startsWith("idiv")) {
+            return -1;
         }
-        // Comparisons that pop 2
-        else if (isTwoOperandComparison(line)) {
-            current -= 2;
+
+        // Array operations
+        if (inst.equals("arraylength")) {
+            return 0; // pop 1 array ref, push 1 length
         }
-        // Comparisons that pop 1
-        else if (isOneOperandComparison(line)) {
-            current--;
+
+        if (inst.equals("iaload") || inst.equals("aaload")) {
+            return -1; // pop 2 (array + index), push 1 (value)
         }
-        // Method calls
-        else if (line.startsWith("invokestatic")) {
-            current = handleStaticMethodCall(line, current);
+
+        if (inst.equals("iastore") || inst.equals("aastore")) {
+            return -3; // pop 3 (array + index + value)
         }
-        else if (line.startsWith("invokevirtual") || line.startsWith("invokespecial")) {
-            current = handleInstanceMethodCall(line, current);
+
+        if (inst.startsWith("newarray") || inst.startsWith("anewarray")) {
+            return 0; // pop 1 (size), push 1 (array ref)
         }
+
+        // Two-operand comparisons (pop 2)
+        if (inst.startsWith("if_icmp")) {
+            return -2;
+        }
+
+        // One-operand comparisons and conditionals (pop 1)
+        if (inst.startsWith("ifeq") || inst.startsWith("ifne") ||
+                inst.startsWith("iflt") || inst.startsWith("ifge") ||
+                inst.startsWith("ifgt") || inst.startsWith("ifle")) {
+            return -1;
+        }
+
+        // Labels don't affect stack
+        if (inst.endsWith(":")) {
+            return 0;
+        }
+
         // Return instructions
-        else if (isReturnInstruction(line)) {
-            current = handleReturn(line, current);
+        if (inst.equals("return")) {
+            return 0;
+        }
+        if (inst.equals("ireturn") || inst.equals("areturn")) {
+            return -1;
         }
 
-        return current;
+        // Method calls - analyze signature
+        if (inst.startsWith("invokestatic") || inst.startsWith("invokevirtual") ||
+                inst.startsWith("invokespecial")) {
+            return getMethodCallStackChange(inst);
+        }
+
+        // Other instructions
+        if (inst.startsWith("goto")) {
+            return 0;
+        }
+
+        // Field operations
+        if (inst.startsWith("getfield")) {
+            return 0; // pop 1 object ref, push 1 field value
+        }
+        if (inst.startsWith("putfield")) {
+            return -2; // pop object ref and value
+        }
+
+        // Object creation
+        if (inst.startsWith("new")) {
+            return 1; // push object reference
+        }
+
+        if (inst.equals("dup")) {
+            return 1; // duplicate top stack value
+        }
+
+        // Default case - no stack change
+        return 0;
     }
 
-    private boolean isPushInstruction(String line) {
-        return line.startsWith("iconst") || line.startsWith("bipush") ||
-                line.startsWith("sipush") || line.startsWith("ldc") ||
-                line.startsWith("iload") || line.startsWith("aload");
+    private int getMethodCallStackChange(String instruction) {
+        // Extract method signature to count parameters
+        int parenStart = instruction.indexOf('(');
+        int parenEnd = instruction.indexOf(')', parenStart);
+
+        if (parenStart == -1 || parenEnd == -1) {
+            return -1; // Conservative fallback
+        }
+
+        String signature = instruction.substring(parenStart + 1, parenEnd);
+        int paramCount = countParameters(signature);
+
+        // For non-static calls, also consume the object reference
+        if (instruction.startsWith("invokevirtual") || instruction.startsWith("invokespecial")) {
+            paramCount++; // Add 1 for object reference
+        }
+
+        // Determine return type
+        String returnPart = instruction.substring(parenEnd + 1);
+        boolean hasReturnValue = !returnPart.startsWith("V"); // V means void
+
+        // Stack change = -paramCount + (hasReturnValue ? 1 : 0)
+        return hasReturnValue ? -paramCount + 1 : -paramCount;
     }
 
-    private boolean isPopInstruction(String line) {
-        return line.startsWith("istore") || line.startsWith("astore");
-    }
+    private int countParameters(String signature) {
+        int count = 0;
+        int i = 0;
 
-    private boolean isBinaryOperation(String line) {
-        return line.startsWith("iadd") || line.startsWith("isub") ||
-                line.startsWith("imul") || line.startsWith("idiv");
-    }
+        while (i < signature.length()) {
+            char c = signature.charAt(i);
 
-    private boolean isTwoOperandComparison(String line) {
-        return line.startsWith("if_icmp");
-    }
+            if (c == 'I' || c == 'Z' || c == 'V') {
+                // Primitive types
+                count++;
+                i++;
+            } else if (c == 'L') {
+                // Object type - find the semicolon
+                while (i < signature.length() && signature.charAt(i) != ';') {
+                    i++;
+                }
+                count++;
+                i++; // Skip the semicolon
+            } else if (c == '[') {
+                // Array type - skip array brackets and count as one parameter
+                while (i < signature.length() && signature.charAt(i) == '[') {
+                    i++;
+                }
+                // Now handle the element type
+                if (i < signature.length()) {
+                    if (signature.charAt(i) == 'L') {
+                        while (i < signature.length() && signature.charAt(i) != ';') {
+                            i++;
+                        }
+                        i++; // Skip semicolon
+                    } else {
+                        i++; // Skip primitive type
+                    }
+                }
+                count++;
+            } else {
+                i++; // Skip unknown characters
+            }
+        }
 
-    private boolean isOneOperandComparison(String line) {
-        return line.startsWith("ifeq") || line.startsWith("ifne") ||
-                line.startsWith("iflt") || line.startsWith("ifge") ||
-                line.startsWith("ifgt") || line.startsWith("ifle");
-    }
-
-    private boolean isReturnInstruction(String line) {
-        return line.startsWith("return") || line.startsWith("ireturn");
+        return count;
     }
 
     private boolean isBlockTerminator(String line) {
         return line.startsWith("goto") || line.startsWith("return") ||
-                line.startsWith("ireturn") || line.startsWith("if");
-    }
-
-    private int handleStaticMethodCall(String line, int current) {
-        // Count parameters from method signature
-        if (line.contains("(I)V")) current--; // 1 int parameter
-        else if (line.contains("()V")) ; // no parameters
-        // Add more parameter patterns as needed
-        return current;
-    }
-
-    private int handleInstanceMethodCall(String line, int current) {
-        current--; // At minimum, consumes the object reference
-        if (line.contains("(I)V")) current--; // Plus 1 int parameter
-        // Add more parameter patterns as needed
-        return current;
-    }
-
-    private int handleReturn(String line, int current) {
-        if (line.startsWith("ireturn")) current--; // Pop return value
-        return 0; // Stack should be empty after return
+                line.startsWith("ireturn") || line.startsWith("areturn") ||
+                line.startsWith("if");
     }
 }
