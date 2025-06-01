@@ -534,10 +534,10 @@ public class InstructionGenerator {
     public String generateLiteral(LiteralElement literal) {
         String value = literal.getLiteral().replace("\"", "");
 
-        // Handle boolean literals
-        if ("true".equals(value) || "1.bool".equals(value)) {
+        // Handle boolean literals first
+        if ("true".equals(value) || "1.bool".equals(value) || "1.BOOLEAN".equals(value)) {
             return "iconst_1" + NL;
-        } else if ("false".equals(value) || "0.bool".equals(value)) {
+        } else if ("false".equals(value) || "0.bool".equals(value) || "0.BOOLEAN".equals(value)) {
             return "iconst_0" + NL;
         }
 
@@ -546,43 +546,43 @@ public class InstructionGenerator {
             String[] parts = value.split("\\.");
             if (parts.length > 1) {
                 String type = parts[parts.length - 1];
-                if ("bool".equals(type)) {
-                    // Boolean literal
+                if ("bool".equals(type) || "BOOLEAN".equals(type)) {
                     String boolValue = parts[0];
-                    return "true".equals(boolValue) || "1".equals(boolValue) ?
+                    return ("true".equals(boolValue) || "1".equals(boolValue)) ?
                             "iconst_1" + NL : "iconst_0" + NL;
-                } else if ("i32".equals(type)) {
-                    // Integer literal
+                } else if ("i32".equals(type) || "INT32".equals(type)) {
                     value = parts[0];
                 }
             }
         }
 
-        int intValue;
-
+        // Try to parse as integer
         try {
-            intValue = Integer.parseInt(value);
+            int intValue = Integer.parseInt(value);
+
+            // Use specialized iconst instructions for common values
+            return switch (intValue) {
+                case -1 -> "iconst_m1" + NL;
+                case 0 -> "iconst_0" + NL;
+                case 1 -> "iconst_1" + NL;
+                case 2 -> "iconst_2" + NL;
+                case 3 -> "iconst_3" + NL;
+                case 4 -> "iconst_4" + NL;
+                case 5 -> "iconst_5" + NL;
+                default -> {
+                    if (intValue >= -128 && intValue <= 127) {
+                        yield "bipush " + intValue + NL;
+                    } else if (intValue >= -32768 && intValue <= 32767) {
+                        yield "sipush " + intValue + NL;
+                    } else {
+                        yield "ldc " + intValue + NL;
+                    }
+                }
+            };
         } catch (NumberFormatException e) {
+            // Handle string literals
             return "ldc " + literal.getLiteral() + NL;
         }
-
-        return switch (intValue) {
-            case -1 -> "iconst_m1" + NL;
-            case 0 -> "iconst_0" + NL;
-            case 1 -> "iconst_1" + NL;
-            case 2 -> "iconst_2" + NL;
-            case 3 -> "iconst_3" + NL;
-            case 4 -> "iconst_4" + NL;
-            case 5 -> "iconst_5" + NL;
-            default -> {
-                if (intValue >= -128 && intValue <= 127)
-                    yield "bipush " + intValue + NL;
-                else if (intValue >= -32768 && intValue <= 32767)
-                    yield "sipush " + intValue + NL;
-                else
-                    yield "ldc " + intValue + NL;
-            }
-        };
     }
 
     public String generateOperand(Operand operand) {
@@ -786,7 +786,7 @@ public class InstructionGenerator {
         } else {
             // Handle regular object creation
             String jasminClassName = extractClassName(returnType.toString());
-            return "new " + jasminClassName + NL + "dup" + NL;
+            return "new " + jasminClassName + NL;
         }
     }
 

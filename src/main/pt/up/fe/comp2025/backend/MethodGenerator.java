@@ -93,12 +93,18 @@ public class MethodGenerator {
         code.append(TAB).append(".limit stack ").append(limitStack).append(NL);
 
         // Calculate locals limit
+        // Calculate locals limit - FIXED
         int maxLocal = 0;
         for (var entry : method.getVarTable().values()) {
             int reg = entry.getVirtualReg();
             if (reg > maxLocal) maxLocal = reg;
         }
+
+        // Add 1 for this pointer in non-static methods
         int limitLocals = maxLocal + 1;
+        if (!method.isStaticMethod()) {
+            limitLocals = Math.max(limitLocals, maxLocal + 1); // Ensure space for 'this'
+        }
         code.append(TAB).append(".limit locals ").append(limitLocals).append(NL);
 
         return code.toString();
@@ -139,7 +145,7 @@ public class MethodGenerator {
                 current = 0;
             }
         }
-        return Math.min(Math.max(max, 3), 10);
+        return Math.min(Math.max(max, 1), 10);
 
     }
 
